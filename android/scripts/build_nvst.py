@@ -29,9 +29,6 @@ if 'CARGO' not in os.environ and (Path.home() / '.cargo/bin/cargo').exists():
     cargo = str(Path.home() / '.cargo/bin/cargo')
 for abi, target, clang_target in [
     ('arm64-v8a', 'aarch64-linux-android', 'aarch64-linux-android'),
-    ('armeabi-v7a', 'armv7-linux-androideabi', 'armv7a-linux-androideabi'),
-    ('x86_64', 'x86_64-linux-android', 'x86_64-linux-android'),
-    ('x86', 'i686-linux-android', 'i686-linux-android'),
 ]:
     env = os.environ.copy()
     suffix = '.cmd' if os.name == 'nt' else ''

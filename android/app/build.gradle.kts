@@ -276,3 +276,29 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
 }
+
+// Fork configuration. Kept in one block at the end so daily merges from upstream stay clean.
+android {
+    defaultConfig {
+        // Own id: installs next to the official builds and is never offered their updates.
+        applicationIdSuffix = ".dual"
+        versionNameSuffix = "-dual." + (System.getenv("OPENNOW_BUILD") ?: "local")
+        buildConfigField("boolean", "APK_UPDATES_SUPPORTED", "false")
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
+        }
+    }
+    // Local and CI builds share one key, so either can update the other.
+    val dualKeystore = System.getenv("OPENNOW_KEYSTORE")
+    if (dualKeystore != null) {
+        signingConfigs.create("dual") {
+            storeFile = file(dualKeystore)
+            storePassword = System.getenv("OPENNOW_KEYSTORE_PASSWORD")
+            keyAlias = "opennow"
+            keyPassword = System.getenv("OPENNOW_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes.getByName("release").signingConfig =
+        signingConfigs.getByName(if (dualKeystore != null) "dual" else "debug")
+}
