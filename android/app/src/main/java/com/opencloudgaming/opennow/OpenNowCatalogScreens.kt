@@ -195,6 +195,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -483,11 +484,13 @@ private fun StoreScrollableControls(
             catalogVisibleFilterGroups(state.catalogResult.filterGroups)
         },
     )
-    val hasSelectedFilters = state.catalogFilterIds.isNotEmpty()
+    val controlsOnBottomScreen = LocalDualScreenTopLayout.current
+    val toolbarVisible = showToolbar && !controlsOnBottomScreen
+    val hasSelectedFilters = state.catalogFilterIds.isNotEmpty() && !controlsOnBottomScreen
     val hasError = !state.error.isNullOrBlank()
-    if (!showToolbar && !hasSelectedFilters && !hasError && catalogAdAccess?.consent?.showPrivacyChoices != true) return
+    if (!toolbarVisible && !hasSelectedFilters && !hasError && catalogAdAccess?.consent?.showPrivacyChoices != true) return
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (showToolbar) {
+        if (toolbarVisible) {
             StoreCatalogToolbar(
                 state = state,
                 onSortChange = onSortChange,
@@ -495,7 +498,9 @@ private fun StoreScrollableControls(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        SelectedFilterChips(options = filterOptions, selectedIds = state.catalogFilterIds, onToggle = onFilterToggle)
+        if (hasSelectedFilters) {
+            SelectedFilterChips(options = filterOptions, selectedIds = state.catalogFilterIds, onToggle = onFilterToggle)
+        }
         InlineErrorNotice(error = state.error)
         CatalogAdPrivacyOptions(catalogAdAccess)
     }
@@ -856,6 +861,7 @@ internal fun LibraryFilterControls(
     showToolbar: Boolean = true,
     showSelectedChips: Boolean = true,
 ) {
+    if (LocalDualScreenTopLayout.current) return
     if (!showToolbar && (!showSelectedChips || selectedIds.isEmpty())) return
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (showToolbar) {
@@ -1234,7 +1240,7 @@ private fun GameGridSkeleton(
         LocalTvLoadingPulse provides tvPulse,
     ) {
         BoxWithConstraints(modifier.fillMaxSize()) {
-            val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile)
+            val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile, dualScreenTop = LocalDualScreenTopLayout.current)
             val contentPadding = gridSpec.contentPadding.withTop(
                 when {
                     storeLayout && landscapeLayout && !tvProfile -> 0.dp
@@ -1428,7 +1434,11 @@ private fun StoreRailSectionSkeleton(
                 .horizontalBleed(contentInset)
                 .clipToBounds(),
         ) {
-            val cardWidth = storeRailCardWidth(tvProfile, landscapeLayout, cardScale)
+            val cardWidth = if (LocalDualScreenTopLayout.current) {
+                dualScreenTopRailCardWidth(maxWidth - contentInset * 2, spacing)
+            } else {
+                storeRailCardWidth(tvProfile, landscapeLayout, cardScale)
+            }
             val visibleCount = storeRailVisibleCardCount(
                 availableWidthDp = (maxWidth - contentInset * 2).coerceAtLeast(1.dp).value,
                 cardWidthDp = cardWidth.value,
@@ -1672,7 +1682,7 @@ private fun GameGrid(
     val favoriteIdSet = remember(favoriteIds) { favoriteIds.toHashSet() }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile)
+        val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile, dualScreenTop = LocalDualScreenTopLayout.current)
         val ads = rememberCatalogNativeAds(catalogAdAccess, games.size, gridState)
         val cardRequestWidth = catalogGridCardImageRequestWidth(
             availableWidth = maxWidth,
@@ -1785,7 +1795,8 @@ private fun StoreGameGrid(
     val physicalControllerConnected = rememberPhysicalControllerConnected(enabled = tvProfile || landscapeLayout)
     val controllerActionMode = catalogControllerActionMode(tvProfile, landscapeLayout, physicalControllerConnected)
     val artworkOnly = shouldUseArtworkOnlyCatalogCards(tvProfile, controllerActionMode)
-    val showControlsHeader = showToolbar || state.catalogFilterIds.isNotEmpty() || !state.error.isNullOrBlank() ||
+    val showControlsHeader = !state.error.isNullOrBlank() ||
+        (!LocalDualScreenTopLayout.current && (showToolbar || state.catalogFilterIds.isNotEmpty())) ||
         catalogAdAccess?.consent?.showPrivacyChoices == true
     val showDiscoverySections = shouldShowStoreDiscoverySections(
         searchActive = state.catalogSearch.isNotBlank(),
@@ -1803,7 +1814,7 @@ private fun StoreGameGrid(
     val favoriteIdSet = remember(favoriteIds) { favoriteIds.toHashSet() }
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
-        val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile)
+        val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile, dualScreenTop = LocalDualScreenTopLayout.current)
         val ads = rememberCatalogNativeAds(adsAccess, games.size, gridState)
         val cardRequestWidth = catalogGridCardImageRequestWidth(
             availableWidth = maxWidth,
@@ -1863,7 +1874,7 @@ private fun StoreGameGrid(
                                     title = stringResource(
                                         if (showDiscoverySections) R.string.store_recommendations else R.string.store_results,
                                     ),
-                                    modifier = Modifier.padding(top = OpenNowSpacing.lg, bottom = OpenNowSpacing.sm),
+                                    modifier = Modifier.padding(top = if (LocalDualScreenTopLayout.current) 0.dp else OpenNowSpacing.lg, bottom = OpenNowSpacing.sm),
                                 )
                             }
                         }
@@ -2100,6 +2111,19 @@ private fun CatalogSectionHeaderText(
     showSubtitle: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    if (title != null && LocalDualScreenTopLayout.current) {
+        Text(
+            text = title.uppercase(Locale.getDefault()),
+            color = Color.White.copy(alpha = 0.55f),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Black,
+            letterSpacing = 1.2.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = modifier,
+        )
+        return
+    }
     Column(modifier) {
         Box(Modifier.fillMaxWidth()) {
             Text(
@@ -2160,6 +2184,7 @@ private fun StoreComingNextCarousel(
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val gameIds = remember(games) { games.map(GameInfo::id) }
     var page by rememberSaveable(gameIds) { mutableIntStateOf(0) }
+    val dualScreenTop = LocalDualScreenTopLayout.current
     var focused by remember { mutableStateOf(false) }
     val enhancedControllerFocus = shouldShowEnhancedControllerFocus(
         focused = focused,
@@ -2220,7 +2245,7 @@ private fun StoreComingNextCarousel(
             targetValue = if (collapsed) 0f else 90f,
             label = "store-hero-chevron",
         )
-        SectionHeader(
+        if (!dualScreenTop) SectionHeader(
             title = title,
             subtitle = stringResource(R.string.store_coming_next_subtitle),
             modifier = if (onCollapsedChange == null) {
@@ -2248,12 +2273,16 @@ private fun StoreComingNextCarousel(
             },
         )
         AnimatedVisibility(
-            visible = !collapsed,
+            visible = !collapsed || dualScreenTop,
             modifier = Modifier.onGloballyPositioned { coordinates ->
                 val bounds = coordinates.boundsInWindow()
                 heroVisible = bounds.width > 0f && bounds.height > 0f
             },
         ) {
+          Row(
+            if (dualScreenTop) Modifier.fillMaxWidth().height(DUAL_SCREEN_HERO_HEIGHT) else Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(OpenNowSpacing.md),
+          ) {
             AnimatedContent(
                 targetState = page,
                 transitionSpec = {
@@ -2261,6 +2290,7 @@ private fun StoreComingNextCarousel(
                         fadeOut(tween(if (reduceMotion) 0 else OpenNowMotion.DurationFast))
                 },
                 label = "coming-next-carousel",
+                modifier = Modifier.weight(if (dualScreenTop) 2.4f else 1f),
             ) { targetPage ->
                 val featured = games[targetPage.coerceIn(games.indices)]
                 val selected = featured.id == selectedGameId
@@ -2279,7 +2309,7 @@ private fun StoreComingNextCarousel(
                         .fillMaxWidth()
                         // Aspect ratio rather than a fixed height, so the hero scales with the screen
                         // instead of dominating a small phone and looking stunted on a tablet.
-                        .aspectRatio(heroAspectRatio(tvProfile, landscape))
+                        .then(if (dualScreenTop) Modifier.fillMaxHeight() else Modifier.aspectRatio(heroAspectRatio(tvProfile, landscape)))
                         .draggable(
                             state = carouselDragState,
                             orientation = Orientation.Horizontal,
@@ -2394,6 +2424,16 @@ private fun StoreComingNextCarousel(
                                 .padding(18.dp),
                             verticalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
+                            if (dualScreenTop) {
+                                Text(
+                                    title.uppercase(Locale.getDefault()),
+                                    color = OpenNowPalette.PastelYellow,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.2.sp,
+                                    maxLines = 1,
+                                )
+                            }
                             Text(
                                 featured.title,
                                 color = Color.White,
@@ -2452,9 +2492,60 @@ private fun StoreComingNextCarousel(
                 )
                 }
             }
+            if (dualScreenTop && games.size > 1) {
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.spacedBy(OpenNowSpacing.md),
+                ) {
+                    (1..minOf(2, games.size - 1)).forEach { offset ->
+                        val next = games[(page + offset) % games.size]
+                        StoreHeroNextTile(next, Modifier.weight(1f).fillMaxWidth()) { onSelect(next) }
+                    }
+                }
+            }
+          }
         }
     }
 }
+
+/** The AYN Tour hero's side column: the next featured games, one tap from details. */
+@Composable
+private fun StoreHeroNextTile(game: GameInfo, modifier: Modifier, onClick: () -> Unit) {
+    val context = LocalContext.current
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Box(
+        modifier
+            .onFocusChanged { focused = it.isFocused }
+            .focusMoveHaptics()
+            .semantics(mergeDescendants = true) {
+                contentDescription = game.title
+                role = Role.Button
+            }
+            .clickable(onClick = onClick),
+    ) {
+        Box(Modifier.matchParentSize().clip(shape).border(1.5.dp, Color.White.copy(alpha = 0.85f), shape)) {
+            UrlImage(gameHeroImageUrl(context, game), Modifier.fillMaxSize())
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Brush.verticalGradient(0.45f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.8f))),
+            )
+            Text(
+                game.title,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+        }
+        FocusRing(visible = focused, cornerRadius = 16.dp)
+    }
+}
+
+private val DUAL_SCREEN_HERO_HEIGHT = 150.dp
 
 internal fun shouldAnimateStoreHero(
     pageCount: Int,
@@ -2542,11 +2633,15 @@ private fun StoreRailSection(
             // it only to choose a whole-number card count, then stretched cards to fill the row;
             // most slider movements therefore appeared to do nothing. Matching the handheld rail
             // base to the adaptive grid also keeps Continue playing from towering over the grid.
-            val cardWidth = storeRailCardWidth(
-                tvProfile = tvProfile,
-                landscapeLayout = landscapeLayout,
-                cardScale = settings.posterSizeScale,
-            )
+            val cardWidth = if (LocalDualScreenTopLayout.current) {
+                dualScreenTopRailCardWidth(maxWidth - contentInset * 2, spacing)
+            } else {
+                storeRailCardWidth(
+                    tvProfile = tvProfile,
+                    landscapeLayout = landscapeLayout,
+                    cardScale = settings.posterSizeScale,
+                )
+            }
             val density = LocalDensity.current
             val imageRequestWidth = remember(cardWidth, density, tvProfile) {
                 catalogCardImageRequestWidth(
@@ -2615,7 +2710,9 @@ private fun StoreRailGameCard(
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val shape = RoundedCornerShape(if (expressiveUi) OpenNowRadius.md else OpenNowRadius.sm)
+    // Same V3 tile as GameCard: generous rounding and a resting white edge.
+    val cardRadius = if (LocalDualScreenTopLayout.current) OpenNowRadius.md else if (expressiveUi) OpenNowRadius.xl else OpenNowRadius.lg
+    val shape = RoundedCornerShape(cardRadius)
     val actionButtonSize = 34.dp
     val enhancedControllerFocus = shouldShowEnhancedControllerFocus(
         focused = focused,
@@ -2667,7 +2764,7 @@ private fun StoreRailGameCard(
         Box(
             Modifier
                 .width(width)
-                .aspectRatio(GAME_BOX_ART_ASPECT_RATIO)
+                .aspectRatio(if (LocalDualScreenTopLayout.current) 1f else GAME_BOX_ART_ASPECT_RATIO)
                 .catalogCardTransform(scale = cardScale, alpha = dimAlpha)
                 .then(transitionAnchor.modifier)
                 .semantics(mergeDescendants = true) {
@@ -2685,6 +2782,7 @@ private fun StoreRailGameCard(
                     )
                     .onFocusChanged { focused = it.isFocused || it.hasFocus }
                     .focusMoveHaptics()
+                    .border(2.dp, Color.White.copy(alpha = 0.9f), shape)
                     .border(
                         width = catalogCardBorderWidthDp(
                             controllerFocused = enhancedControllerFocus,
@@ -2757,9 +2855,13 @@ private fun StoreRailGameCard(
                     }
                 }
             }
+            FocusRing(
+                visible = enhancedControllerFocus && !LocalAbsoluteCinemaEffects.current,
+                cornerRadius = cardRadius,
+            )
             ControllerFocusFrame(
                 visible = enhancedControllerFocus || selectedOutline || ((focused || hovered) && LocalAbsoluteCinemaEffects.current),
-                cornerRadius = if (expressiveUi) 12.dp else 8.dp,
+                cornerRadius = cardRadius,
                 tint = if (selectedOutline || LocalAbsoluteCinemaEffects.current) LocalActiveSelectionColor.current else Color.White,
                 secondaryTint = if (selectedOutline || LocalAbsoluteCinemaEffects.current) LocalActiveSelectionSecondaryColor.current else Color.White,
             )
@@ -3005,6 +3107,12 @@ private fun Modifier.horizontalBleed(bleed: Dp): Modifier = this.layout { measur
     }
 }
 
+/** Seven tiles across the AYN Thor's top screen, as on the AYN Tour Store and Library boards. */
+private const val DUAL_SCREEN_TOP_COLUMNS = 7
+
+private fun dualScreenTopRailCardWidth(contentWidth: Dp, spacing: Dp): Dp =
+    ((contentWidth - spacing * (DUAL_SCREEN_TOP_COLUMNS - 1)) / DUAL_SCREEN_TOP_COLUMNS).coerceAtLeast(1.dp)
+
 private fun storeRailCardWidth(
     tvProfile: Boolean,
     landscapeLayout: Boolean,
@@ -3083,6 +3191,7 @@ private fun gameGridSpec(
     landscapeLayout: Boolean,
     settings: AppSettings,
     handheldLayout: Boolean,
+    dualScreenTop: Boolean = false,
 ): GameGridSpec {
     val horizontalSpacing = if (compact) OpenNowSpacing.sm else OpenNowSpacing.GridGutter
     val verticalSpacing = if (compact) OpenNowSpacing.md else OpenNowSpacing.GridRowGap
@@ -3096,11 +3205,12 @@ private fun gameGridSpec(
         handheldLayout = handheldLayout,
     )
 
+    val columnCount = if (dualScreenTop) DUAL_SCREEN_TOP_COLUMNS else metrics.columnCount
     return GameGridSpec(
         // Fixed uses the exact count resolved above but still shares remaining width evenly, which
         // is the same responsive presentation as Adaptive without a second independent decision.
-        cells = GridCells.Fixed(metrics.columnCount),
-        columnCount = metrics.columnCount,
+        cells = GridCells.Fixed(columnCount),
+        columnCount = columnCount,
         horizontalSpacing = horizontalSpacing,
         verticalSpacing = verticalSpacing,
         contentPadding = PaddingValues(
@@ -3184,7 +3294,9 @@ private fun GameCard(
     var focused by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
-    val cardShape = RoundedCornerShape(if (expressiveUi) OpenNowRadius.md else OpenNowRadius.sm)
+    // V3 tiles: generous rounding and a resting white edge, so art reads as a physical card.
+    val cardRadius = if (LocalDualScreenTopLayout.current) OpenNowRadius.md else if (expressiveUi) OpenNowRadius.xl else OpenNowRadius.lg
+    val cardShape = RoundedCornerShape(cardRadius)
     val handheldPosterCard = !tvProfile
     val launcherTile = handheldPosterCard && thumbnailFavoriteOverlay
     val overlayActionSize = if (launcherTile) 34.dp else 44.dp
@@ -3263,6 +3375,7 @@ private fun GameCard(
                     )
                     .onFocusChanged { focused = it.isFocused || it.hasFocus }
                     .focusMoveHaptics()
+                    .border(2.dp, Color.White.copy(alpha = 0.9f), cardShape)
                     .border(
                         width = catalogCardBorderWidthDp(
                             controllerFocused = enhancedControllerFocus,
@@ -3342,9 +3455,13 @@ private fun GameCard(
                     }
                 }
             }
+            FocusRing(
+                visible = enhancedControllerFocus && !LocalAbsoluteCinemaEffects.current,
+                cornerRadius = cardRadius,
+            )
             ControllerFocusFrame(
                 visible = enhancedControllerFocus || selectedOutline || ((focused || hovered) && LocalAbsoluteCinemaEffects.current),
-                cornerRadius = if (expressiveUi) OpenNowRadius.md else OpenNowRadius.sm,
+                cornerRadius = cardRadius,
                 tint = if (selectedOutline || LocalAbsoluteCinemaEffects.current) LocalActiveSelectionColor.current else Color.White,
                 secondaryTint = if (selectedOutline || LocalAbsoluteCinemaEffects.current) LocalActiveSelectionSecondaryColor.current else Color.White,
             )
@@ -4507,6 +4624,285 @@ internal fun gameDescriptionForDetails(game: GameInfo): String? =
     game.description?.takeIf { it.isNotBlank() }
         ?: game.longDescription?.takeIf { it.isNotBlank() }
 
+/** Detail rows for the bottom screen's control panel, in the details sheet's order. */
+internal fun gameDetailPairs(game: GameInfo): List<Pair<String, String>> =
+    gameDetailRows(game).map { it.label to it.value }
+
+/** Store the Play button launches without a long press: the saved default, else the first one. */
+internal fun defaultPlayStoreName(game: GameInfo, defaultVariantId: String?): String? {
+    val variants = launchableGameVariants(game.variants)
+    val variant = variants.firstOrNull { it.id == defaultVariantId } ?: variants.firstOrNull()
+    return variant?.store?.let(::gameStoreDisplayName)?.takeIf { it.isNotBlank() }
+}
+
+/**
+ * AYN Tour board 08, top screen: the details sheet as a poster. Every action lives on the bottom
+ * screen, so nothing here covers the art; A still plays and Y still favorites for controller use,
+ * and L1/R1 page the backdrop through the screenshots.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun DualScreenGamePoster(
+    game: GameInfo,
+    onPlay: () -> Unit,
+    onFavorite: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val screenshots = remember(game.id) {
+        game.screenshotUrls.map(String::trim).filter(String::isNotBlank).distinct()
+    }
+    var shot by remember(game.id) { mutableIntStateOf(-1) }
+    val backdrop = screenshots.getOrNull(shot)?.let { optimizedNvidiaImageUrl(it, wideImageRequestWidth(context)) }
+        ?: gameHeroImageUrl(context, game)
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(game.id) { runCatching { focusRequester.requestFocus() } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Background)
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyUp) return@onPreviewKeyEvent false
+                when {
+                    isTvActivateKey(event) -> onPlay()
+                    event.key == Key.ButtonY -> onFavorite()
+                    event.key == Key.ButtonL1 && screenshots.isNotEmpty() -> shot = (shot - 1).coerceAtLeast(-1)
+                    event.key == Key.ButtonR1 && screenshots.isNotEmpty() -> shot = (shot + 1).coerceAtMost(screenshots.lastIndex)
+                    else -> return@onPreviewKeyEvent false
+                }
+                true
+            }
+            .focusable(),
+    ) {
+        UrlImage(backdrop, Modifier.fillMaxSize())
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Brush.horizontalGradient(listOf(Background.copy(alpha = 0.9f), Background.copy(alpha = 0.35f), Color.Transparent))),
+        )
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to Background.copy(alpha = 0.9f))),
+        )
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(0.66f)
+                .padding(start = 20.dp, top = 12.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier
+                    .clip(CircleShape)
+                    .background(OpenNowPalette.GlassStrong)
+                    .border(1.dp, OpenNowPalette.Seam, CircleShape)
+                    .clickable(onClick = onDismiss)
+                    .padding(start = 4.dp, top = 4.dp, end = 12.dp, bottom = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White), contentAlignment = Alignment.Center) {
+                    Text("B", color = Background, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Black)
+                }
+                Text(stringResource(R.string.action_back), color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
+            }
+            val genres = game.genres.map(String::trim).filter(String::isNotBlank).map(::formatGameMetadataLabel)
+                .filterNot(::isNoisyGameTag).distinctBy { it.lowercase(Locale.US) }.take(4)
+            if (genres.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    genres.forEach { genre ->
+                        Text(
+                            genre,
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Black,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.14f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                game.title,
+                color = Color.White,
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Black,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val owned = libraryStoreDisplayNames(game)
+            val stores = (owned.ifEmpty { availableStoreLabels(game) }).joinToString(", ")
+            if (stores.isNotBlank()) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Box(
+                        Modifier.size(7.dp).clip(CircleShape)
+                            .background(if (owned.isEmpty()) OpenNowPalette.PastelCoral else OpenNowPalette.PastelMint),
+                    )
+                    Text(
+                        if (owned.isEmpty()) "${stringResource(R.string.catalog_not_owned)} · $stores" else "Owned on $stores",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            gameDescriptionForDetails(game)?.let {
+                Text(
+                    it,
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (screenshots.isNotEmpty()) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 20.dp, bottom = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                screenshots.take(POSTER_SHOT_COUNT).forEachIndexed { index, url ->
+                    val shape = RoundedCornerShape(12.dp)
+                    Box(
+                        Modifier
+                            .width(96.dp)
+                            .aspectRatio(16f / 9f)
+                            .clip(shape)
+                            .border(if (index == shot) 2.dp else 1.dp, Color.White.copy(alpha = if (index == shot) 1f else 0.4f), shape)
+                            .clickable { shot = if (shot == index) -1 else index },
+                    ) {
+                        UrlImage(optimizedNvidiaImageUrl(url, POSTER_THUMB_REQUEST_WIDTH), Modifier.fillMaxSize())
+                    }
+                }
+                if (screenshots.size > POSTER_SHOT_COUNT) {
+                    Box(
+                        Modifier
+                            .width(64.dp)
+                            .aspectRatio(16f / 9f * 64f / 96f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(OpenNowPalette.GlassStrong)
+                            .border(1.dp, OpenNowPalette.Seam, RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("+${screenshots.size - POSTER_SHOT_COUNT}", color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Black)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * AYN Tour board 09, top screen: the game you are about to play while the store or server choice
+ * sits on the bottom screen. Not a dialog, so nothing pops up over the top screen; the D-pad still
+ * moves the choice and A confirms it for controller-only play.
+ */
+@Composable
+internal fun DualScreenLaunchPoster(
+    game: GameInfo,
+    eyebrow: String,
+    body: String,
+    selection: String?,
+    onMove: (Int) -> Unit,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val focusRequester = remember { FocusRequester() }
+    BackHandler(onBack = onDismiss)
+    LaunchedEffect(game.id) { runCatching { focusRequester.requestFocus() } }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Background)
+            .focusRequester(focusRequester)
+            .onPreviewKeyEvent { event ->
+                when {
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionUp -> onMove(-1)
+                    event.type == KeyEventType.KeyDown && event.key == Key.DirectionDown -> onMove(1)
+                    isTvActivateKey(event) -> onConfirm()
+                    else -> return@onPreviewKeyEvent false
+                }
+                true
+            }
+            .focusable(),
+        contentAlignment = Alignment.Center,
+    ) {
+        UrlImage(gameHeroImageUrl(context, game), Modifier.fillMaxSize())
+        Box(Modifier.matchParentSize().background(Background.copy(alpha = 0.72f)))
+        Row(
+            Modifier.fillMaxWidth(0.84f),
+            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val tileShape = RoundedCornerShape(24.dp)
+            UrlImage(
+                catalogCardImageUrl(game, tvProfile = false) ?: game.imageUrl,
+                Modifier
+                    .size(150.dp)
+                    .clip(tileShape)
+                    .border(3.dp, Color.White.copy(alpha = 0.9f), tileShape),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    eyebrow.uppercase(Locale.getDefault()),
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.2.sp,
+                )
+                Text(
+                    game.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(body, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodyMedium, maxLines = 3)
+                if (selection != null) {
+                    Row(
+                        Modifier
+                            .clip(CircleShape)
+                            .background(OpenNowPalette.GlassStrong)
+                            .border(1.dp, OpenNowPalette.Seam, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(Modifier.size(7.dp).clip(CircleShape).background(OpenNowPalette.PastelMint))
+                        Text(
+                            "${stringResource(R.string.store_selector_selected)}: $selection",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Black,
+                            maxLines = 1,
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.dual_picker_hint),
+                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+private const val POSTER_SHOT_COUNT = 4
+private const val POSTER_THUMB_REQUEST_WIDTH = 320
+
 internal fun gameHeroImageUrl(context: Context, game: GameInfo?): String? {
     val url = game?.screenshotUrl?.takeIf { it.isNotBlank() }
         ?: game?.tvBannerUrl?.takeIf { it.isNotBlank() }
@@ -5334,4 +5730,23 @@ private fun StoreLaunchVariantRow(
             secondaryTint = LocalActiveSelectionSecondaryColor.current,
         )
     }
+}
+
+/** Saves or clears the default store as the checkbox says, then launches [variant]. */
+internal fun continueStoreLaunch(
+    context: Context,
+    game: GameInfo,
+    variant: GameVariant,
+    defaultVariantId: String?,
+    rememberDefaultStore: Boolean,
+    onSetDefaultStore: (String, String?) -> Unit,
+    onLaunch: (GameInfo, GameVariant) -> Unit,
+) {
+    if (rememberDefaultStore || defaultVariantId != null) {
+        onSetDefaultStore(game.id, if (rememberDefaultStore) variant.id else null)
+    }
+    if (rememberDefaultStore) {
+        Toast.makeText(context, context.getString(R.string.store_selector_long_press_tip), Toast.LENGTH_LONG).show()
+    }
+    onLaunch(game, variant)
 }

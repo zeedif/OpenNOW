@@ -811,6 +811,10 @@ internal fun StreamControlsPanel(
     highlightDone: Boolean = false,
     touchSettings: AndroidTouchSettings = settings.androidTouch,
     gameLayouts: (@Composable () -> Unit)? = null,
+    /** Floating overlay size by default; the bottom screen passes a full-size modifier. */
+    modifier: Modifier? = null,
+    /** Off on the bottom screen, which the panel already fills; expanding there would hide the video window's bars. */
+    expandable: Boolean = true,
     onClose: () -> Unit,
 ) {
     var page by remember { mutableStateOf(StreamControlsPage.Main) }
@@ -818,6 +822,7 @@ internal fun StreamControlsPanel(
     StreamPanelFrame(
         gameTitle, status, page, onBack = { page = StreamControlsPage.Main },
         onClose = onClose, onButtonTone = onButtonTone, highlightDone = highlightDone,
+        panelModifier = modifier, expandable = expandable,
         touchPage = { expandedPanel, onExpandToggle ->
             OnScreenControlsSettings(
                 touch = touchSettings,
@@ -840,6 +845,7 @@ internal fun StreamControlsPanel(
                     onClose()
                 },
                 headerActions = {
+                    if (expandable)
                     androidx.compose.material3.IconButton(onClick = onExpandToggle) {
                         Icon(
                             if (expandedPanel) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
@@ -1226,6 +1232,8 @@ internal fun StreamPanelFrame(
     onButtonTone: () -> Unit,
     highlightDone: Boolean = false,
     touchPage: (@Composable (expanded: Boolean, toggle: () -> Unit) -> Unit)? = null,
+    panelModifier: Modifier? = null,
+    expandable: Boolean = true,
     items: LazyListScope.(StreamControlsPage, Boolean) -> Unit,
 ) {
     val doneFocusRequester = remember { FocusRequester() }
@@ -1245,7 +1253,7 @@ internal fun StreamPanelFrame(
     }
     Surface(
         modifier = Modifier
-            .then(if (expandedPanel) Modifier.fillMaxSize() else Modifier.padding(if (compactHeight) 6.dp else 14.dp).fillMaxWidth(0.96f).fillMaxHeight(if (compactHeight) 0.96f else 0.88f))
+            .then(if (expandedPanel) Modifier.fillMaxSize() else panelModifier ?: Modifier.padding(if (compactHeight) 6.dp else 14.dp).fillMaxWidth(0.96f).fillMaxHeight(if (compactHeight) 0.96f else 0.88f))
             .streamTouchPassthrough(PASSTHROUGH_ID_PANEL),
         shape = RoundedCornerShape(if (expandedPanel) 0.dp else OpenNowRadius.lg + 2.dp),
         color = if (expandedPanel) MaterialTheme.colorScheme.background else OpenNowPalette.PanelOverVideo,
@@ -1279,7 +1287,7 @@ internal fun StreamPanelFrame(
             focusRequester = doneFocusRequester,
             onBack = onBack,
             expandedPanel = expandedPanel,
-            onExpandToggle = { expandedPanel = !expandedPanel },
+            onExpandToggle = { expandedPanel = !expandedPanel }.takeIf { expandable },
             onClose = onClose,
             onButtonTone = onButtonTone,
         )
@@ -1586,7 +1594,7 @@ private fun StreamPanelHeader(
     focusRequester: FocusRequester,
     onBack: () -> Unit,
     expandedPanel: Boolean,
-    onExpandToggle: () -> Unit,
+    onExpandToggle: (() -> Unit)?,
     onClose: () -> Unit,
     onButtonTone: () -> Unit,
 ) {
@@ -1647,12 +1655,14 @@ private fun StreamPanelHeader(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        StreamPanelHeaderButton(onClick = onExpandToggle) {
-            Icon(
-                imageVector = if (expandedPanel) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                contentDescription = stringResource(if (expandedPanel) R.string.stream_panel_collapse else R.string.stream_panel_expand),
-                modifier = Modifier.size(20.dp),
-            )
+        if (onExpandToggle != null) {
+            StreamPanelHeaderButton(onClick = onExpandToggle) {
+                Icon(
+                    imageVector = if (expandedPanel) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    contentDescription = stringResource(if (expandedPanel) R.string.stream_panel_collapse else R.string.stream_panel_expand),
+                    modifier = Modifier.size(20.dp),
+                )
+            }
         }
         if (onMain) {
             val doneAction = {

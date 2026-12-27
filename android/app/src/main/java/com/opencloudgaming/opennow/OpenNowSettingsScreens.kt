@@ -10,6 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -17,21 +20,30 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -48,10 +60,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
@@ -59,8 +76,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.opencloudgaming.opennow.ui.controls.ControlActionRow
@@ -257,7 +277,8 @@ internal fun SettingsScreen(
 ) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val landscape = !tvProfile && !spacePresentation && maxWidth > maxHeight &&
         LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val split = landscape && maxWidth >= 520.dp
+    val dualScreenTop = LocalDualScreenTopLayout.current && !tvProfile
+    val split = landscape && !dualScreenTop && maxWidth >= 520.dp
     val compact = landscape && maxHeight < 500.dp
     val railWidth = (maxWidth * 0.28f).coerceIn(176.dp, 260.dp)
     var showSessionProxyWarning by remember { mutableStateOf(false) }
@@ -427,7 +448,22 @@ internal fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (spacePresentation && selectedCategory == SettingsCategory.OnScreenControls) {
+        if (dualScreenTop && searchQuery.isBlank()) {
+            if (selectedCategory == SettingsCategory.OnScreenControls) {
+                touchControls()
+            } else {
+                DualScreenSettings(
+                    state = state,
+                    viewModel = viewModel,
+                    controllerFamily = controllerFamily,
+                    selectedCategory = selectedCategory,
+                    categories = categories,
+                    detailFocusRequester = detailFocusRequester,
+                    onSelectCategory = { selectedCategory = it },
+                    showSessionProxyWarning = { showSessionProxyWarning = true },
+                )
+            }
+        } else if (spacePresentation && selectedCategory == SettingsCategory.OnScreenControls) {
             touchControls()
         } else if (spacePresentation) {
             SpaceSettingsLayout(
@@ -498,6 +534,296 @@ internal fun SettingsScreen(
         }
     }
 }
+
+/**
+ * AYN Tour Settings (boards 11 and 12): the landing is the account card over a two-column category
+ * grid; a category keeps the rail on the left so every page stays one D-pad move away.
+ */
+@Composable
+private fun DualScreenSettings(
+    state: OpenNowUiState,
+    viewModel: OpenNowViewModel,
+    controllerFamily: AndroidControllerFamily?,
+    selectedCategory: SettingsCategory?,
+    categories: List<SettingsCategory>,
+    detailFocusRequester: FocusRequester,
+    onSelectCategory: (SettingsCategory?) -> Unit,
+    showSessionProxyWarning: () -> Unit,
+) {
+    val listState = key(selectedCategory) { rememberLazyListState() }
+    val contentPadding = PaddingValues(start = 14.dp, top = 8.dp, end = 14.dp, bottom = AppScrollEndSpacing)
+    if (selectedCategory == null) {
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            state = listState,
+            contentPadding = contentPadding,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { DualSettingsAccountCard(state) { onSelectCategory(SettingsCategory.Account) } }
+            item {
+                AndroidUpdateNoticeRow(
+                    update = state.androidUpdate,
+                    dismissedKey = state.dismissedAndroidUpdateNoticeKey,
+                    onOpenUpdates = { onSelectCategory(SettingsCategory.Updates) },
+                    onDismiss = viewModel::dismissAndroidUpdateNotice,
+                )
+            }
+            items(categories.filterNot { it == SettingsCategory.Account }.chunked(2)) { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { category ->
+                        DualSettingsCategoryTile(category, Modifier.weight(1f)) { onSelectCategory(category) }
+                    }
+                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        return
+    }
+    val railCategory = settingsCategoryParent(selectedCategory) ?: selectedCategory
+    Row(
+        Modifier
+            .fillMaxSize()
+            .padding(start = 14.dp, top = 8.dp, end = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(
+            Modifier
+                .width(DualSettingsRailWidth)
+                .fillMaxHeight()
+                .padding(bottom = 10.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color.White.copy(alpha = 0.04f))
+                .border(1.dp, OpenNowPalette.Seam, RoundedCornerShape(20.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            categories.forEach { category ->
+                DualSettingsRailItem(category, selected = category == railCategory) {
+                    if (category != selectedCategory) onSelectCategory(category)
+                }
+            }
+        }
+        LazyColumn(
+            Modifier.weight(1f).fillMaxHeight(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = AppScrollEndSpacing),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            item {
+                Column {
+                    Text(
+                        stringResource(selectedCategory.titleRes),
+                        color = SettingsText,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Black,
+                        maxLines = 1,
+                    )
+                    Text(
+                        stringResource(selectedCategory.summaryRes),
+                        color = SettingsTextMuted,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            item {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .focusRequester(detailFocusRequester)
+                        .focusGroup(),
+                ) {
+                    val density = LocalDensity.current
+                    // Phone-sized rows read as a list at the Tour's density, like board 12.
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(density.density * DUAL_SETTINGS_CONTENT_SCALE, density.fontScale),
+                    ) {
+                        SettingsContent(
+                            state = state,
+                            viewModel = viewModel,
+                            searchQuery = "",
+                            selectedCategory = selectedCategory,
+                            onSelectCategory = onSelectCategory,
+                            showSessionProxyWarning = showSessionProxyWarning,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private const val DUAL_SETTINGS_CONTENT_SCALE = 0.8f
+
+private val DualSettingsRailWidth = 168.dp
+
+@Composable
+private fun DualSettingsRailItem(category: SettingsCategory, selected: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(38.dp)
+                .clip(shape)
+                .background(if (selected || focused) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(if (selected) OpenNowPalette.PastelCoral else Color.White.copy(alpha = 0.35f)),
+            )
+            Text(
+                stringResource(category.titleRes),
+                color = if (selected) Color.White else SettingsTextMuted,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.Black else FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        FocusRing(visible = focused, cornerRadius = 14.dp)
+    }
+}
+
+@Composable
+private fun DualSettingsAccountCard(state: OpenNowUiState, onClick: () -> Unit) {
+    val user = state.authSession?.user
+    val account = state.savedAccounts.firstOrNull { it.userId == user?.userId } ?: state.savedAccounts.firstOrNull()
+    val displayName = user?.displayName?.takeIf { it.isNotBlank() }
+        ?: account?.displayName?.takeIf { it.isNotBlank() }
+        ?: stringResource(R.string.settings_category_account)
+    val email = user?.email?.takeIf { it.isNotBlank() } ?: account?.email?.takeIf { it.isNotBlank() }
+    val subscription = state.subscriptionInfo
+    val tier = subscription?.membershipTier?.takeIf { it.isNotBlank() } ?: user?.membershipTier ?: account?.membershipTier
+    val hours = when {
+        subscription == null -> null
+        subscription.isUnlimited -> stringResource(R.string.dual_unlimited)
+        else -> stringResource(
+            R.string.dual_hours_left,
+            String.format(java.util.Locale.getDefault(), "%.1f", subscription.remainingHours),
+        )
+    }
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(20.dp)
+    Box(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(OpenNowPalette.PastelViolet.copy(alpha = 0.28f), Color.White.copy(alpha = 0.04f)),
+                    ),
+                )
+                .border(1.dp, OpenNowPalette.Seam, shape)
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(OpenNowPalette.PastelViolet)
+                    .border(2.dp, Color.White, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    displayName.first().uppercaseChar().toString(),
+                    color = OpenNowPalette.Background,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Column(Modifier.weight(1f)) {
+                Text(displayName, color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Black, maxLines = 1)
+                Text(
+                    listOfNotNull(stringResource(R.string.settings_category_account), email).joinToString(" · "),
+                    color = SettingsTextMuted,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!tier.isNullOrBlank()) {
+                Text(
+                    listOfNotNull(membershipTierLabel(tier), hours).joinToString(" · "),
+                    color = OpenNowPalette.PastelYellow,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                )
+            }
+        }
+        FocusRing(visible = focused, cornerRadius = 20.dp)
+    }
+}
+
+@Composable
+private fun DualSettingsCategoryTile(category: SettingsCategory, modifier: Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(16.dp)
+    Box(modifier) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(58.dp)
+                .clip(shape)
+                .background(Color.White.copy(alpha = if (focused) 0.12f else 0.05f))
+                .onFocusChanged { focused = it.isFocused }
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(OpenNowPalette.PastelCoral.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(category.icon, contentDescription = null, tint = OpenNowPalette.PastelCoral, modifier = Modifier.size(18.dp))
+            }
+            Column(Modifier.weight(1f)) {
+                Text(
+                    stringResource(category.titleRes),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black,
+                    maxLines = 1,
+                )
+                Text(
+                    stringResource(category.summaryRes),
+                    color = SettingsTextMuted,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                painter = painterResource(R.drawable.ic_chevron_right),
+                contentDescription = null,
+                tint = SettingsTextMuted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        FocusRing(visible = focused, cornerRadius = 16.dp)
+    }
+}
+
 
 @Composable
 private fun SettingsScrollPane(
@@ -687,6 +1013,7 @@ private fun SettingsContent(
         ChangelogSettingsContent(changelogs)
         return
     }
+    val bottomScreenAvailable = remember(context) { context.hasBottomScreenDisplay() }
     val deviceHasBattery = rememberDeviceHasBattery()
     val fallbackMembershipTier = state.activeCloudAccount?.membershipTier
     val partnerActive = state.partner.active
@@ -1728,6 +2055,33 @@ private fun SettingsContent(
     }
     if (selectedCategory == SettingsCategory.Overlay || searchQuery.isNotBlank()) {
         OverlaySettings(settings, searchQuery, viewModel::updateSettings)
+    }
+    if (bottomScreenAvailable) {
+        CategorySettingsSection(selectedCategory, SettingsCategory.Interface, searchQuery, stringResource(R.string.dual_settings_section), "interface", "bottom screen", "second screen", "dual screen", "thor", "ayn", "deck", "trackpad") {
+            SettingSwitch(
+                label = stringResource(R.string.dual_settings_enabled),
+                checked = settings.bottomScreenEnabled,
+                description = stringResource(R.string.dual_settings_enabled_desc),
+            ) { enabled ->
+                viewModel.updateSettings(settings.copy(bottomScreenEnabled = enabled))
+            }
+            if (settings.bottomScreenEnabled) {
+                val playModes = listOf(
+                    BottomScreenPlayMode.StreamDeck to stringResource(R.string.dual_play_mode_deck),
+                    BottomScreenPlayMode.Trackpad to stringResource(R.string.dual_play_mode_trackpad),
+                    BottomScreenPlayMode.Off to stringResource(R.string.dual_play_mode_off),
+                )
+                ChoiceRow(
+                    stringResource(R.string.dual_settings_play_mode),
+                    playModes.map { it.second },
+                    playModes.first { it.first == settings.bottomScreenPlayMode }.second,
+                ) { label ->
+                    playModes.firstOrNull { it.second == label }?.let { (mode, _) ->
+                        viewModel.updateSettings(settings.copy(bottomScreenPlayMode = mode))
+                    }
+                }
+            }
+        }
     }
     CategorySettingsSection(selectedCategory, SettingsCategory.Interface, searchQuery, stringResource(R.string.settings_section_sounds_sessions), "interface", "controller", "sounds", "button", "tone", "session counter", "session report", "quality summary", "intro", "music", "queue") {
                 SettingSwitch(

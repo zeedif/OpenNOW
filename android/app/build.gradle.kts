@@ -172,7 +172,8 @@ val generateTouchButtonResources = tasks.register("generateTouchButtonResources"
             (source["androidGameShortcuts"] as Map<*, *>) +
             (source["androidBoosteroid"] as Map<*, *>) +
             (source["androidStoreAds"] as Map<*, *>) +
-            (source["androidMonetization"] as Map<*, *>)
+            (source["androidMonetization"] as Map<*, *>) +
+            (source["androidDualScreen"] as Map<*, *>)
         fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;")
             .replace(">", "&gt;").replace("\"", "\\\"").replace("'", "\\'")
             .replace("\n", "\\n")

@@ -111,7 +111,7 @@ import kotlin.math.max
 import kotlin.math.sin
 
 @Composable
-private fun catalogSortDisplayLabel(sortId: String, fallback: String): String =
+internal fun catalogSortDisplayLabel(sortId: String, fallback: String): String =
     when (catalogSortKind(sortId)) {
         CatalogSortKind.Relevance -> fallback
         CatalogSortKind.Popular -> stringResource(R.string.catalog_sort_popular)
@@ -1075,7 +1075,7 @@ private fun QueueMetricPill(
     }
 }
 
-private fun queueColor(queue: Int): Color = when {
+internal fun queueColor(queue: Int): Color = when {
     queue <= 5 -> Green
     queue <= 20 -> Color(0xffc7ef6b)
     queue <= 45 -> Color(0xffffc95a)

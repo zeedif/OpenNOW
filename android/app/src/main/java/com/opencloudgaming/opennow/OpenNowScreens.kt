@@ -1095,6 +1095,7 @@ internal fun MainShell(
     val context = LocalContext.current
     val inStream = state.page == AppPage.Stream
     val streamingActive = inStream && state.streamStatus != "idle"
+    val bottomScreenHosting = rememberBottomScreenHosting(state.settings) && !state.settings.experimentalSpaceUi
     val modalPickerOpen = state.pendingPrintedWasteGame != null ||
         state.pendingStoreChoiceGame != null ||
         state.pendingMembershipNotice != null ||
@@ -1200,7 +1201,7 @@ internal fun MainShell(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         var landscapeScrollChromeHidden by remember { mutableStateOf(false) }
         val horizontalChrome = maxWidth > maxHeight
-        val showNavigationRail = shouldShowNavigationRail(maxWidth, maxHeight, tvProfile, inStream)
+        val showNavigationRail = shouldShowNavigationRail(maxWidth, maxHeight, tvProfile, inStream) && !bottomScreenHosting
         val mobileLandscapeChrome = showNavigationRail && !tvProfile
         val portraitChrome = !inStream && !horizontalChrome
         val currentTarget = when (state.page) {
@@ -1209,12 +1210,13 @@ internal fun MainShell(
             AppPage.Settings -> SearchTarget.Settings
             AppPage.Stream -> null
         }
-        val bottomSearch = glassEnabled && !spaceUi && !showNavigationRail &&
+        val bottomSearch = glassEnabled && !spaceUi && !showNavigationRail && !bottomScreenHosting &&
             currentTarget != null && visibleSearchTarget == currentTarget
         val scrollChromePage = state.page == AppPage.Home || state.page == AppPage.Library
         val wallpaperPage = scrollChromePage || state.page == AppPage.Settings
-        val storeControlsInTopBar = state.page == AppPage.Home
-        val libraryControlsInTopBar = state.page == AppPage.Library
+        // With the deck up, sort and filter live on the bottom screen and the top bar holds none.
+        val storeControlsInTopBar = !bottomScreenHosting && state.page == AppPage.Home
+        val libraryControlsInTopBar = !bottomScreenHosting && state.page == AppPage.Library
         val screenEdgePadding = appContentEdgePaddingDp(
             settings = state.settings,
             inStream = inStream,
@@ -1236,8 +1238,8 @@ internal fun MainShell(
         // Stream surfaces remain opaque so custom art can never compete with video or overlays.
         val wallpaperVisible = !spaceUi && shouldShowAppWallpaper(state.page, inStream, state.settings)
         val hideCatalogBehindGlass = sheetOwnsBottomEdge && glassEnabled
-        val showBottomBar = !inStream && !showNavigationRail && !spaceUi && detailsGame == null
-        val showTopBar = shouldShowTopStatusBar(
+        val showBottomBar = !inStream && !bottomScreenHosting && !showNavigationRail && !spaceUi && detailsGame == null
+        val showTopBar = !bottomScreenHosting && shouldShowTopStatusBar(
             inStream = inStream,
             mobileLandscapeChrome = mobileLandscapeChrome,
             landscapeScrollChromeHidden = landscapeScrollChromeHidden,
@@ -1452,6 +1454,20 @@ internal fun MainShell(
                             .weight(1f)
                             .fillMaxHeight(),
                     ) {
+                        if (bottomScreenHosting && !inStream) {
+                            DualScreenTopBar(
+                                state = state,
+                                profileFocusRequester = topBarProfileFocusRequester,
+                                onResumeActiveSession = viewModel::resumeActiveSession,
+                                onOpenSettings = { navigateFromAppChrome(AppPage.Settings) },
+                                onOpenLocalApps = {
+                                    visibleSearchTarget = null
+                                    viewModel.openInterfaceSettings()
+                                },
+                                onSpaceUiChange = viewModel::setSpaceUiEnabled,
+                                onSwitchAccount = viewModel::switchCloudAccount,
+                            )
+                        }
                         AnimatedVisibility(
                             visible = showTopBar,
                         ) {
@@ -1540,7 +1556,10 @@ internal fun MainShell(
                                 .weight(1f)
                                 .fillMaxWidth(),
                         ) {
-                            CompositionLocalProvider(LocalSelectedCatalogGameId provides state.selectedGame?.id) {
+                            CompositionLocalProvider(
+                                LocalSelectedCatalogGameId provides state.selectedGame?.id,
+                                LocalDualScreenTopLayout provides bottomScreenHosting,
+                            ) {
                                 AppPageMotionContent(
                                     targetState = state.page,
                                     modifier = Modifier.fillMaxSize(),
@@ -1679,7 +1698,47 @@ internal fun MainShell(
                             onDismiss = { choosingLayout = false },
                         )
                     }
-                    ControllerModalOverlay(onDismissRequest = viewModel::clearSelectedGame) {
+                    if (bottomScreenHosting) {
+                        // Board 08: the poster stays on top and every control moves to the bottom.
+                        val favorite = game.id in state.settings.favoriteGameIds
+                        val playGame = {
+                            viewModel.clearSelectedGame()
+                            viewModel.play(game)
+                        }
+                        val details = remember(game) { gameDetailPairs(game) }
+                        ControllerModalOverlay(onDismissRequest = viewModel::clearSelectedGame) {
+                            DualScreenGamePoster(
+                                game = game,
+                                onPlay = playGame,
+                                onFavorite = { viewModel.updateFavorites(game.id) },
+                                onDismiss = viewModel::clearSelectedGame,
+                            )
+                        }
+                        HostOnBottomScreen(scale = 1f) {
+                            DualScreenGameDetailsPanel(
+                                game = game,
+                                favorite = favorite,
+                                playStore = defaultPlayStoreName(game, state.settings.defaultGameVariantIds[game.id]),
+                                details = details,
+                                connectedTvName = state.localTvConnector.connectedTvName,
+                                removeLabel = removeLabel,
+                                removeConfirmationText = removeConfirmationText,
+                                removeEnabled = state.removingLibraryGameId == null,
+                                onPlay = playGame,
+                                onChooseStore = {
+                                    viewModel.clearSelectedGame()
+                                    viewModel.chooseStore(game)
+                                },
+                                onFavorite = { viewModel.updateFavorites(game.id) },
+                                onPlayOnTv = {
+                                    viewModel.clearSelectedGame()
+                                    viewModel.playOnLocalTv(game)
+                                },
+                                onRemove = onRemove,
+                                onClose = viewModel::clearSelectedGame,
+                            )
+                        }
+                    } else ControllerModalOverlay(onDismissRequest = viewModel::clearSelectedGame) {
                         // Keep details in the app's window so the activated artwork and destination
                         // banner share coordinates and the first visible frame follows the haptic.
                         if (spaceUi) SpaceGameHub(
@@ -1754,15 +1813,63 @@ internal fun MainShell(
                     }
                 }
                 state.pendingStoreChoiceGame?.let { game ->
-                    ControllerModalDialog(onDismissRequest = viewModel::dismissStoreChoice) {
-                        AnimatedLaunchOverlay(Modifier.fillMaxSize()) {
-                            StoreLaunchSelector(
+                    val defaultVariantId = state.settings.defaultGameVariantIds[game.id]
+                    if (bottomScreenHosting) {
+                        // Board 09: the game on top, the launcher choice under the thumbs.
+                        val variants = remember(game) { launchableGameVariants(game.variants) }
+                        var selectedId by remember(game.id, defaultVariantId) {
+                            mutableStateOf(
+                                defaultVariantId?.takeIf { id -> variants.any { it.id == id } } ?: variants.firstOrNull()?.id,
+                            )
+                        }
+                        var rememberDefault by remember(game.id, defaultVariantId) { mutableStateOf(defaultVariantId != null) }
+                        val selected = variants.firstOrNull { it.id == selectedId }
+                        val play = {
+                            selected?.let {
+                                continueStoreLaunch(
+                                    context, game, it, defaultVariantId, rememberDefault,
+                                    viewModel::setDefaultGameVariant, viewModel::playVariant,
+                                )
+                            }
+                            Unit
+                        }
+                        ControllerModalOverlay(onDismissRequest = viewModel::dismissStoreChoice) {
+                            DualScreenLaunchPoster(
                                 game = game,
-                                defaultVariantId = state.settings.defaultGameVariantIds[game.id],
-                                onLaunch = viewModel::playVariant,
-                                onSetDefaultStore = viewModel::setDefaultGameVariant,
+                                eyebrow = stringResource(R.string.store_selector_choose_launcher),
+                                body = stringResource(R.string.dual_launcher_body),
+                                selection = selected?.let { gameStoreDisplayName(it.store) },
+                                onMove = { delta ->
+                                    val index = variants.indexOf(selected)
+                                    variants.getOrNull((index + delta).coerceIn(0, variants.lastIndex))?.let { selectedId = it.id }
+                                },
+                                onConfirm = play,
                                 onDismiss = viewModel::dismissStoreChoice,
                             )
+                        }
+                        HostOnBottomScreen(scale = 1f) {
+                            DualScreenStorePicker(
+                                variants = variants,
+                                selectedVariantId = selectedId,
+                                defaultVariantId = defaultVariantId,
+                                rememberDefault = rememberDefault,
+                                onSelect = { selectedId = it },
+                                onRememberDefaultChange = { rememberDefault = it },
+                                onCancel = viewModel::dismissStoreChoice,
+                                onPlay = play,
+                            )
+                        }
+                    } else {
+                        ControllerModalDialog(onDismissRequest = viewModel::dismissStoreChoice) {
+                            AnimatedLaunchOverlay(Modifier.fillMaxSize()) {
+                                StoreLaunchSelector(
+                                    game = game,
+                                    defaultVariantId = defaultVariantId,
+                                    onLaunch = viewModel::playVariant,
+                                    onSetDefaultStore = viewModel::setDefaultGameVariant,
+                                    onDismiss = viewModel::dismissStoreChoice,
+                                )
+                            }
                         }
                     }
                 }
@@ -1770,8 +1877,44 @@ internal fun MainShell(
         }
         // Cover the entire shell, including the bottom bar, in the same window as game details.
         state.pendingPrintedWasteGame?.let { game ->
-            PrintedWasteSelectorOverlay(onDismissRequest = viewModel::dismissPrintedWasteSelector) {
-                PrintedWasteSelector(state, game, viewModel)
+            if (bottomScreenHosting) {
+                // Board 05/09: the poster on top, the server list under the thumbs.
+                val picker = rememberPrintedWastePicker(state, game, viewModel)
+                val selected = picker.locations.firstOrNull { it.primary.zoneId == picker.selectedZoneId }
+                ControllerModalOverlay(onDismissRequest = viewModel::dismissPrintedWasteSelector) {
+                    DualScreenLaunchPoster(
+                        game = game,
+                        eyebrow = stringResource(R.string.dual_choose_server),
+                        body = stringResource(R.string.dual_server_body),
+                        selection = selected?.let { location ->
+                            listOfNotNull(location.title, location.primary.pingMs?.let { "$it ms" }).joinToString(" · ")
+                        },
+                        onMove = { delta ->
+                            val index = picker.locations.indexOf(selected)
+                            picker.locations.getOrNull((index + delta).coerceIn(0, picker.locations.lastIndex))
+                                ?.let { picker.select(it.primary.zoneId) }
+                        },
+                        onConfirm = picker.launch,
+                        onDismiss = viewModel::dismissPrintedWasteSelector,
+                    )
+                }
+                HostOnBottomScreen(scale = 1f) {
+                    DualScreenServerPicker(
+                        picker = picker,
+                        loading = state.printedWasteLoading,
+                        error = null,
+                        onRetry = viewModel::refreshPrintedWasteQueues,
+                        onAuto = { viewModel.launchWithPrintedWaste(null) },
+                        onCancel = viewModel::dismissPrintedWasteSelector,
+                    )
+                    picker.pendingHigherPingLaunch?.let { zone ->
+                        PrintedWasteHigherPingDialog(zone, state, viewModel, onDismiss = picker.dismissHigherPingWarning)
+                    }
+                }
+            } else {
+                PrintedWasteSelectorOverlay(onDismissRequest = viewModel::dismissPrintedWasteSelector) {
+                    PrintedWasteSelector(state, game, viewModel)
+                }
             }
         }
     }
@@ -2230,6 +2373,146 @@ internal fun NavigationNotificationDot(modifier: Modifier = Modifier) {
             .clip(CircleShape)
             .background(OpenNowPalette.AccentSwitchRed),
     )
+}
+
+/** AYN Tour top bar: account, page title and connection pills, with no controls to catch a scroll. */
+@Composable
+private fun DualScreenTopBar(
+    state: OpenNowUiState,
+    profileFocusRequester: FocusRequester,
+    onResumeActiveSession: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenLocalApps: () -> Unit,
+    onSpaceUiChange: (Boolean) -> Unit,
+    onSwitchAccount: (SavedAccount) -> Unit,
+) {
+    val user = state.authSession?.user
+    val tier = state.subscriptionInfo?.membershipTier?.takeIf { it.isNotBlank() } ?: user?.membershipTier
+    val title = when (state.page) {
+        AppPage.Library -> "${stringResource(R.string.nav_library)} · ${stringResource(R.string.library_count, state.libraryGames.size)}"
+        AppPage.Settings -> stringResource(R.string.nav_settings)
+        else -> stringResource(R.string.nav_store)
+    }
+    val region = state.regions.firstOrNull { it.url == state.settings.stream.region }
+    val pingMs = region?.pingMs ?: state.regions.mapNotNull { it.pingMs }.minOrNull()
+    val regionLabel = listOfNotNull(
+        region?.name ?: stringResource(R.string.option_auto),
+        pingMs?.let { stringResource(R.string.dual_ping_ms, it.toInt()) },
+    ).joinToString(" · ")
+    val context = LocalContext.current
+    val clock by produceState(initialValue = "" to null as Int?) {
+        val format = android.text.format.DateFormat.getTimeFormat(context)
+        while (true) {
+            val battery = context.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+            value = format.format(Date()) to (if (level >= 0 && scale > 0) level * 100 / scale else null)
+            delay(DUAL_TOP_BAR_TICK_MS)
+        }
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, top = 8.dp, end = 12.dp, bottom = 6.dp),
+    ) {
+        DualTopBarPill(Modifier.align(Alignment.CenterStart), startPadding = 2.dp) {
+            TopBarProfileMenu(
+                state = state,
+                focusRequester = profileFocusRequester,
+                nextFocusRequester = null,
+                onOpenSettings = onOpenSettings,
+                onOpenLocalApps = onOpenLocalApps,
+                onSpaceUiChange = onSpaceUiChange,
+                onSwitchAccount = onSwitchAccount,
+            )
+            Text(
+                user?.displayName.orEmpty(),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 140.dp),
+            )
+            if (!tier.isNullOrBlank()) {
+                DualTopBarSeam()
+                Text(
+                    membershipTierLabel(tier),
+                    color = OpenNowPalette.PastelYellow,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        DualTopBarPill(Modifier.align(Alignment.Center), startPadding = 22.dp) {
+            Text(
+                title,
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Black,
+                maxLines = 1,
+                modifier = Modifier.padding(end = 8.dp),
+            )
+        }
+        Row(
+            Modifier.align(Alignment.CenterEnd),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.activeSession != null) {
+                Surface(
+                    onClick = onResumeActiveSession,
+                    shape = CircleShape,
+                    color = Color.White,
+                    modifier = Modifier.height(36.dp),
+                ) {
+                    Box(Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            stringResource(R.string.action_resume),
+                            color = OpenNowPalette.Background,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Black,
+                        )
+                    }
+                }
+            }
+            DualTopBarPill(Modifier, startPadding = 14.dp) {
+                Box(Modifier.size(7.dp).clip(CircleShape).background(OpenNowPalette.PastelMint))
+                Text(regionLabel, color = Color.White, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                if (clock.first.isNotEmpty()) {
+                    DualTopBarSeam()
+                    Text(clock.first, color = Color.White, style = MaterialTheme.typography.labelMedium.numeric(), fontWeight = FontWeight.ExtraBold)
+                }
+                clock.second?.let { percent ->
+                    DualTopBarSeam()
+                    Text("$percent%", color = Color.White, style = MaterialTheme.typography.labelMedium.numeric(), fontWeight = FontWeight.ExtraBold)
+                }
+            }
+        }
+    }
+}
+
+private const val DUAL_TOP_BAR_TICK_MS = 30_000L
+
+@Composable
+private fun DualTopBarPill(modifier: Modifier, startPadding: Dp, content: @Composable RowScope.() -> Unit) {
+    Row(
+        modifier
+            .height(36.dp)
+            .clip(CircleShape)
+            .background(OpenNowPalette.GlassStrong)
+            .border(1.dp, OpenNowPalette.Seam, CircleShape)
+            .padding(start = startPadding, end = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        content = content,
+    )
+}
+
+@Composable
+private fun DualTopBarSeam() {
+    Box(Modifier.width(1.dp).height(14.dp).background(OpenNowPalette.Seam))
 }
 
 @Composable
