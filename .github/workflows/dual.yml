@@ -1,0 +1,94 @@
+name: Sync and Release dual-screen Android
+
+on:
+  schedule:
+    - cron: "0 7 * * *"
+  push:
+    branches:
+      - dual
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: dual-${{ github.event_name == 'push' && 'release' || 'sync' }}
+
+jobs:
+  Sync:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          ref: dual
+          fetch-depth: 0
+          filter: blob:none
+          # GITHUB_TOKEN cannot push changes of upstream to .github/workflows, a deploy key can
+          ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
+      - name: Merge the latest OpenCloudGaming/OpenNOW android-native
+        # Upstream publishes no Android releases on GitHub: android-native is its current version.
+        run: |
+          set -ex
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "GitHub Actions"
+          git fetch https://github.com/OpenCloudGaming/OpenNOW.git android-native
+          UPSTREAM=$(git rev-parse FETCH_HEAD)
+          if git merge-base --is-ancestor "$UPSTREAM" HEAD; then
+            echo "Already up to date with $UPSTREAM"
+            exit 0
+          fi
+          if ! git merge --no-edit -m "Merge OpenCloudGaming/OpenNOW android-native ${UPSTREAM:0:8}" "$UPSTREAM"; then
+            git diff --name-only --diff-filter=U
+            git merge --abort
+            echo "::error::android-native $UPSTREAM conflicts with the dual-screen branch, merge it by hand"
+            exit 1
+          fi
+          git push origin HEAD:dual
+
+  Release:
+    # The merge is pushed with a deploy key, so its push triggers this job
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Set up JDK 17 and 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            21
+      - name: Prepare
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          rustup target add aarch64-linux-android
+          echo "toolchainVersion=21" > android/gradle/gradle-daemon-jvm.properties
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build APK
+        # Only the dual-screen tests can stop a release
+        working-directory: android
+        env:
+          OPENNOW_BUILD: ${{ github.run_number }}
+          OPENNOW_KEYSTORE: ${{ runner.temp }}/release.keystore
+          OPENNOW_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: ./gradlew :app:testDebugUnitTest --tests "*DualScreenTest" :app:assembleRelease "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx5g
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=android/app/build/outputs/apk/release
+          VERSION=$(jq -r '.elements[0].versionName' "$APK/output-metadata.json")
+          cp "$APK"/*.apk "opennow-$VERSION.apk"
+          gh release create "v$VERSION" "opennow-$VERSION.apk" --title "OpenNOW dual screen $VERSION" --notes "Build of $GITHUB_SHA" --target "$GITHUB_SHA" --latest
+          # Only the newest build is kept
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -- '-dual\.' | grep -vxF "v$VERSION" | xargs -r -n1 gh release delete --yes --cleanup-tag
+      - name: Remaining upstream tests
+        if: always()
+        continue-on-error: true
+        working-directory: android
+        run: ./gradlew :app:testDebugUnitTest "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx5g
