@@ -51,11 +51,14 @@ jobs:
     # The merge is pushed with a deploy key, so its push triggers this job
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    env:
+      # The Opus source declares a minimum that CMake 4, the one of the runner, rejects
+      CMAKE_POLICY_VERSION_MINIMUM: "3.5"
     steps:
       - name: Checkout
         uses: actions/checkout@v5
       - name: Set up JDK 17 and 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: |
@@ -68,7 +71,7 @@ jobs:
           rustup target add aarch64-linux-android
           echo "toolchainVersion=21" > android/gradle/gradle-daemon-jvm.properties
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
       - name: Build APK
         # Only the dual-screen tests can stop a release
         working-directory: android
@@ -88,7 +91,7 @@ jobs:
           # Only the newest build is kept
           gh release list --limit 100 --json tagName --jq '.[].tagName' | grep -- '-dual\.' | grep -vxF "v$VERSION" | xargs -r -n1 gh release delete --yes --cleanup-tag
       - name: Remaining upstream tests
-        if: always()
+        if: success()
         continue-on-error: true
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest "-Dorg.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8" -Pkotlin.daemon.jvmargs=-Xmx5g
