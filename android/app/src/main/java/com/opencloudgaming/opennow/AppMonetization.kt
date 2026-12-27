@@ -19,7 +19,7 @@ internal class AppMonetizationPreferences(context: Context) {
     private val prefs = context.getSharedPreferences(APP_MONETIZATION_PREFS_NAME, Context.MODE_PRIVATE)
 
     val customizationUnlocked: Boolean
-        get() = prefs.getBoolean(CUSTOMIZATION_UNLOCKED_KEY, false)
+        get() = prefs.getBoolean(CUSTOMIZATION_UNLOCKED_KEY, true)
 
     val supportNoticeDismissed: Boolean
         get() = prefs.getBoolean(SUPPORT_NOTICE_KEY, false)
