@@ -27,19 +27,32 @@ jobs:
           filter: blob:none
           # GITHUB_TOKEN cannot push changes of upstream to .github/workflows, a deploy key can
           ssh-key: ${{ secrets.SYNC_DEPLOY_KEY }}
-      - name: Merge the latest OpenCloudGaming/OpenNOW android-native
+      - name: Merge the latest upstream android-native
         # Upstream publishes no Android releases on GitHub: android-native is its current version.
+        env:
+          # Set the UPSTREAM_REPO repository variable if the project moves
+          UPSTREAM_REPO: ${{ vars.UPSTREAM_REPO || 'OpenCloudGaming/OpenNOW' }}
         run: |
           set -ex
+          # OpenCloudGaming disappeared from GitHub on 2026-12-29: without upstream there is nothing to merge
+          STATUS=$(curl -sL --retry 5 --retry-all-errors -o /dev/null -w '%{http_code}' "https://github.com/$UPSTREAM_REPO")
+          if [ "$STATUS" = 404 ]; then
+            echo "::warning::$UPSTREAM_REPO is not available on GitHub, the current version is kept"
+            exit 0
+          fi
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git config user.name "GitHub Actions"
-          git fetch https://github.com/OpenCloudGaming/OpenNOW.git android-native
+          for TRY in 1 2 3; do
+            git fetch "https://github.com/$UPSTREAM_REPO.git" android-native && break
+            [ "$TRY" = 3 ] && exit 1
+            sleep 20
+          done
           UPSTREAM=$(git rev-parse FETCH_HEAD)
           if git merge-base --is-ancestor "$UPSTREAM" HEAD; then
             echo "Already up to date with $UPSTREAM"
             exit 0
           fi
-          if ! git merge --no-edit -m "Merge OpenCloudGaming/OpenNOW android-native ${UPSTREAM:0:8}" "$UPSTREAM"; then
+          if ! git merge --no-edit -m "Merge $UPSTREAM_REPO android-native ${UPSTREAM:0:8}" "$UPSTREAM"; then
             git diff --name-only --diff-filter=U
             git merge --abort
             echo "::error::android-native $UPSTREAM conflicts with the dual-screen branch, merge it by hand"
