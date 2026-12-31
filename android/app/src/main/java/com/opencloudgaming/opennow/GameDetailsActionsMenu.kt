@@ -6,13 +6,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.SportsEsports
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.automirrored.outlined.AddToHomeScreen
 import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,6 +43,7 @@ internal fun GameDetailsActionsMenu(
     onRemove: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onChooseLayout: (() -> Unit)? = null,
+    onAddToLibrary: (() -> Unit)? = null,
 ) {
     var expanded by remember(game.id) { mutableStateOf(false) }
     var confirmOpen by remember(game.id, removeLabel) { mutableStateOf(false) }
@@ -62,6 +62,7 @@ internal fun GameDetailsActionsMenu(
                 modifier = Modifier
                     .size(48.dp)
                     .onFocusChanged { focused = it.isFocused }
+                    .glassEdge(CircleShape, glassEnabled && !focused && !LocalAbsoluteCinemaEffects.current)
                     .background(Color.Black.copy(alpha = 0.58f), CircleShape)
                     .then(when {
                         focused -> Modifier.border(2.dp, accent, CircleShape)
@@ -72,7 +73,17 @@ internal fun GameDetailsActionsMenu(
                 Icon(Icons.Filled.MoreHoriz, contentDescription = label, tint = TextPrimary)
             }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        OpenNowDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (onAddToLibrary != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.boosteroid_add_game)) },
+                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                    onClick = {
+                        expanded = false
+                        onAddToLibrary()
+                    },
+                )
+            }
             if (onChooseLayout != null) {
                 DropdownMenuItem(
                     text = { Text(stringResource(R.string.game_touch_layouts)) },
@@ -128,7 +139,7 @@ internal fun GameDetailsActionsMenu(
         }
     }
     if (confirmOpen && removeLabel != null && onRemove != null) {
-        AlertDialog(
+        OpenNowAlertDialog(
             onDismissRequest = { confirmOpen = false },
             title = { Text(stringResource(R.string.store_remove_confirm_title)) },
             text = { Text(removeConfirmationText ?: removeLabel) },

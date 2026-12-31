@@ -1203,14 +1203,7 @@ private fun SettingsContent(
                     viewModel.applyStreamPreset(StreamPreset.valueOf(value))
                 }
                 state.recommendedStreamSettings?.let { recommended ->
-                    Text(
-                        stringResource(
-                            R.string.settings_detected_recommendation,
-                            recommended.recommendationSummary(),
-                        ),
-                        color = SettingsTextMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    SettingsSectionText(stringResource(R.string.settings_detected_recommendation, recommended.recommendationSummary()))
                 }
                 val recommendationOverrides = settings.stream.performanceOverridesComparedTo(
                     recommended = state.recommendedStreamSettings,
@@ -1323,7 +1316,8 @@ private fun SettingsContent(
     }
     CategorySettingsSection(selectedCategory, SettingsCategory.Stream, searchQuery, stringResource(R.string.settings_section_stream_video), "stream", "video", "codec", "color", "hdr", "sharpening", "native streamer", "low latency", "native decoder", "decoder", "video output", "surface", "webrtc", "texture") {
                 if (!partnerActive) {
-                    val defaultVideoOutputLabel = stringResource(when (defaultStreamVideoOutput(BuildConfig.PLAY_STORE_RELEASE)) {
+                    val defaultOutput = defaultStreamVideoOutput(BuildConfig.PLAY_STORE_RELEASE, state.androidTvProfile)
+                    val defaultVideoOutputLabel = stringResource(when (defaultOutput) {
                         StreamVideoOutput.MediaCodecSurface -> R.string.settings_video_output_default_surface
                         StreamVideoOutput.WebRtcTexture -> R.string.settings_video_output_default_texture
                         StreamVideoOutput.Default -> R.string.settings_video_output_default
@@ -1408,11 +1402,7 @@ private fun SettingsContent(
                         }
                     }
                     if (settingsAvailableStream.codec == VideoCodec.AV1) {
-                        Text(
-                            stringResource(R.string.settings_av1_ten_bit_hint),
-                            color = SettingsTextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        SettingsSectionText(stringResource(R.string.settings_av1_ten_bit_hint))
                     }
                     HdrStreamSetting(
                         settings = settings,
@@ -1471,11 +1461,7 @@ private fun SettingsContent(
                             viewModel.updateStreamSettings { s -> s.copy(sessionProxyEnabled = false) }
                         }
                     }
-                    Text(
-                        stringResource(R.string.settings_session_proxy_hint),
-                        color = SettingsTextMuted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    SettingsSectionText(stringResource(R.string.settings_session_proxy_hint))
                     if (settings.stream.sessionProxyEnabled) {
                         OutlinedTextField(
                             value = settings.stream.sessionProxyUrl,
@@ -1500,11 +1486,7 @@ private fun SettingsContent(
                         }),
                     onClick = { StreamCaptureDestination.launchFolderPicker(context, recordingFolderLauncher) },
                 )
-                Text(
-                    stringResource(R.string.settings_recording_next_session_hint),
-                    color = SettingsTextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                SettingsSectionText(stringResource(R.string.settings_recording_next_session_hint))
                 SettingSwitch(
                     label = stringResource(R.string.settings_recording_microphone),
                     checked = settings.stream.recordingMicrophoneEnabled,
@@ -1621,19 +1603,11 @@ private fun SettingsContent(
                     },
                     onClick = { showStreamMenuShortcutDialog = true },
                 )
-                Text(
-                    text = stringResource(R.string.stream_menu_shortcut_description),
-                    color = SettingsTextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                SettingsSectionText(stringResource(R.string.stream_menu_shortcut_description))
                 SettingSwitch(stringResource(R.string.settings_clipboard_paste), settings.clipboardPaste) { enabled -> viewModel.updateSettings(settings.copy(clipboardPaste = enabled)) }
             }
     CategorySettingsSection(selectedCategory, SettingsCategory.Input, searchQuery, stringResource(R.string.settings_section_physical_input), "input", "physical", "bluetooth", "controller", "gamepad", "keyboard", "dead zone", "swap", "wasd", "arrows") {
-                Text(
-                    stringResource(R.string.settings_physical_input_description),
-                    color = SettingsTextMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                SettingsSectionText(stringResource(R.string.settings_physical_input_description))
                 if (state.androidTvProfile) {
                     SettingSwitch(
                         label = stringResource(R.string.settings_tv_controller_mouse_auto_arm),
@@ -1793,11 +1767,7 @@ private fun SettingsContent(
                         effectiveNativeTouchMode == NativeTouchMode.Auto &&
                         settings.stream.requiresNativeDesktopCloudMatchMode()
                     ) {
-                        Text(
-                            text = stringResource(R.string.settings_native_touch_high_performance_hint),
-                            color = SettingsTextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        SettingsSectionText(stringResource(R.string.settings_native_touch_high_performance_hint))
                     }
                 }
                 SettingSwitch(stringResource(R.string.stream_panel_finger_mouse), settings.androidTouch.mousePad) { enabled -> viewModel.updateSettings(settings.copy(androidTouch = settings.androidTouch.copy(mousePad = enabled))) }
@@ -1813,11 +1783,7 @@ private fun SettingsContent(
                         SettingSwitch(stringResource(R.string.stream_mouse_with_touch_controller), settings.androidTouch.mouseWithTouchController) { enabled ->
                             viewModel.updateSettings(settings.copy(androidTouch = settings.androidTouch.copy(mouseWithTouchController = enabled)))
                         }
-                        Text(
-                            text = stringResource(R.string.stream_mouse_with_touch_controller_description),
-                            color = SettingsTextMuted,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
+                        SettingsSectionText(stringResource(R.string.stream_mouse_with_touch_controller_description))
                     }
                     Column(Modifier.padding(start = 24.dp)) {
                         SettingSwitch(
@@ -2235,11 +2201,7 @@ private fun SettingsContent(
                     viewModel.updateStreamSettings { s -> s.copy(enableL4S = it) }
                 }
                 if (deviceHasBattery) {
-                    Text(
-                        text = stringResource(R.string.settings_battery_optimization_title),
-                        color = SettingsText,
-                        style = MaterialTheme.typography.titleSmall,
-                    )
+                    SettingsSectionText(stringResource(R.string.settings_battery_optimization_title), heading = true)
                     BatteryOptimizationPanel()
                 }
             }

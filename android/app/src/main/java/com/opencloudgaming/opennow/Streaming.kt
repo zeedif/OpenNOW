@@ -233,6 +233,8 @@ internal fun usesPlayStationRumbleCompatibility(
 internal fun virtualStickAxis(value: Float): Float =
     if (value.isFinite()) value.coerceIn(-1f, 1f) else 0f
 
+enum class StreamLossTrigger { Signaling, IceDisconnected, IceFailed, Nvst }
+
 class NativeStreamClient(
     context: Context,
     private val lowLatencyGameAudio: Boolean,
@@ -242,6 +244,7 @@ class NativeStreamClient(
     private val onFirstVideoFrameRendered: () -> Unit = {},
     private val onStats: (StreamRuntimeStats) -> Unit = {},
     private val onControllerMouseAssistChanged: (Boolean) -> Unit = {},
+    private val onStreamLoss: (String, StreamLossTrigger) -> Unit = { _, _ -> },
 ) : TouchOverlayInput {
     private val appContext = context.applicationContext
     private val wifiPerformance = StreamWifiPerformanceLock(appContext)
@@ -630,6 +633,7 @@ class NativeStreamClient(
                 OpenNowVideoDecoderFactory(
                     sharedContext = eglBase.eglBaseContext,
                     nativeLowLatencyDecoderEnabled = lowLatencyEnabled,
+                    androidTv = initialAndroidTvProfile,
                     requestedFps = { settings.fps },
                     hdrEnabled = { settings.hdrEnabled },
                     decoderSurface = { renderer?.decoderTarget },
@@ -643,7 +647,9 @@ class NativeStreamClient(
 
     fun createRenderer(context: Context, settings: StreamSettings): StreamVideoSurface {
         val vivoTextureOverride = !settings.hdrEnabled && needsVivoY56TextureOutput(settings)
-        val directSdr = shouldPreferDirectSdrSurface(settings, needsTextureOutput = vivoTextureOverride)
+        val directSdr = shouldPreferDirectSdrSurface(
+            settings, needsTextureOutput = vivoTextureOverride, androidTvProfile = initialAndroidTvProfile,
+        )
         return StreamVideoSurface(context, settings.hdrEnabled, directSdr).also { rendererView ->
             renderer?.let { oldRenderer ->
                 releaseRendererInternal(oldRenderer)
@@ -749,7 +755,9 @@ class NativeStreamClient(
             renderer = rendererView
             rendererSurfaceCallback = object : SurfaceHolder.Callback {
                 override fun surfaceCreated(holder: SurfaceHolder) {
-                    if (rendererView.holder === holder) attachRendererSinkIfAvailable(rendererView)
+                    if (rendererView.holder !== holder) return
+                    holder.surface.requestStreamFrameRate(settings.fps)
+                    attachRendererSinkIfAvailable(rendererView)
                 }
 
                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
@@ -1003,7 +1011,8 @@ class NativeStreamClient(
         recordStreamDiagnostic(
             "start session=${streamDiagnosticId(session.sessionId)} status=${session.status} server=${session.serverIp.take(96)} signaling=${signalingUrlForDiagnostics(session.signalingUrl, session.sessionId)} settings=${settings.resolution}/${settings.fps}/${settings.codec} bitrate=${settings.maxBitrateMbps} microphone=${settings.microphoneMode.name}",
         )
-        val bitrate = StreamNetworkAdaptation.bitrateRange(settings)
+        val bitrate = if (session.usesNvstTransport(settings)) StreamNetworkAdaptation.nvstBitrateRange(settings)
+            else StreamNetworkAdaptation.bitrateRange(settings)
         recordStreamDiagnostic(
             "network adaptation=${if (settings.experimentalDynamicNetworkAdjustment) "dynamic" else "fixed_profile"} " +
                 "dynamicMode=${StreamNetworkAdaptation.dynamicStreamingMode(settings)} " +
@@ -2481,7 +2490,8 @@ class NativeStreamClient(
                         requestedFps = { settings.fps }, hdrEnabled = { settings.hdrEnabled },
                         decoderSurface = { renderer?.decoderTarget },
                         directSdrEnabled = { renderer?.prefersDirectSdr == true },
-                        requestTextureOutput = { reason -> renderer?.requestTextureOutput(reason) }, directJavaDecode = true),
+                        requestTextureOutput = { reason -> renderer?.requestTextureOutput(reason) },
+                        directJavaDecode = true, androidTv = androidTvProfile),
                     sink = { renderer },
                     recordingAudio = { pcm ->
                         streamRecorder?.queueAudio(
@@ -2535,6 +2545,7 @@ class NativeStreamClient(
                                 } else if (nvstAttachmentRequiresResume(detail)) {
                                     requestSessionRecovery(detail, StreamSessionRecoveryMode.ResumeNvstAttachment)
                                 } else {
+                                    reportStreamLoss(StreamLossTrigger.Nvst)
                                     scheduleTransportReconnect("NVST attachment failed", SIGNALING_RECONNECT_DELAY_MS, generation)
                                 }
                             }
@@ -2665,10 +2676,16 @@ class NativeStreamClient(
         }
     }
 
+    private fun reportStreamLoss(trigger: StreamLossTrigger) {
+        if (!transportHasStableMedia || sessionRecoveryRequested) return
+        onStreamLoss(session?.sessionId ?: return, trigger)
+    }
+
     private fun handleSignalingFailure(reason: String, generation: Int) {
         val disposition = signalingFailureDisposition(reason)
         recordStreamDiagnostic("signaling failure disposition=$disposition reason=$reason")
         if (shouldPreserveMediaAfterSignalingFailure(disposition, lastIceState)) {
+            reportStreamLoss(StreamLossTrigger.Signaling)
             recordStreamDiagnostic("preserving active media transport ICE=${lastIceState?.name}")
             return
         }
@@ -3188,6 +3205,9 @@ class NativeStreamClient(
                 -> {
                     iceRecoveryJob?.cancel()
                     iceRecoveryJob = null
+                    // CONNECTED and COMPLETED can alternate on the same peer. Do not
+                    // restart its stall timer or request a second reconnect keyframe.
+                    if (previous.isMediaConnected()) return@launch
                     livenessWatchdog.markConnected(SystemClock.elapsedRealtime())
                     if (reconnectAttempts > 0) {
                         signaling?.requestKeyframe(
@@ -3200,10 +3220,12 @@ class NativeStreamClient(
                     emitState("Streaming")
                 }
                 PeerConnection.IceConnectionState.DISCONNECTED -> {
+                    reportStreamLoss(StreamLossTrigger.IceDisconnected)
                     emitState("ICE_DISCONNECTED")
                     scheduleTransportReconnect("ICE disconnected", ICE_DISCONNECTED_GRACE_MS, generation)
                 }
                 PeerConnection.IceConnectionState.FAILED -> {
+                    reportStreamLoss(StreamLossTrigger.IceFailed)
                     emitState("ICE_FAILED")
                     scheduleTransportReconnect("ICE failed", ICE_FAILED_RECONNECT_DELAY_MS, generation)
                 }
@@ -3811,8 +3833,7 @@ class NativeStreamClient(
     }
 
     private fun handleMediaLiveness(snapshot: RuntimeStatsSnapshot) {
-        val connected = lastIceState == PeerConnection.IceConnectionState.CONNECTED ||
-            lastIceState == PeerConnection.IceConnectionState.COMPLETED
+        val connected = lastIceState.isMediaConnected()
         val nowMs = SystemClock.elapsedRealtime()
         // A replacement peer can lose its very first keyframe, before media is stable.
         val requestPostLossKeyframe = packetLossRecoveryGate.observe(
@@ -3834,7 +3855,7 @@ class NativeStreamClient(
             recordStreamDiagnostic("video incomplete during sustained packet loss; waiting for recovery on connected peer")
         }
         if (
-            requestPostLossKeyframe && action == StreamLivenessAction.None &&
+            requestPostLossKeyframe && !wasRecovering && action == StreamLivenessAction.None &&
             transportHasStableMedia && !livenessWatchdog.waitingForLossRecovery
         ) {
             signaling?.requestKeyframe(

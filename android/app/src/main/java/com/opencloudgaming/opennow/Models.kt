@@ -1686,6 +1686,7 @@ data class SubscriptionInfo(
     val rolledOverHours: Double = 0.0,
     val usedHours: Double = 0.0,
     val remainingHours: Double = 0.0,
+    val hasRemainingTime: Boolean = true,
     val totalHours: Double = 0.0,
     val state: String? = null,
     val isGamePlayAllowed: Boolean? = null,
@@ -1761,6 +1762,9 @@ data class GameInfo(
     val selectedVariantIndex: Int = 0,
     val variants: List<GameVariant> = emptyList(),
     val partnerPremiumMarker: Boolean = false,
+    // Xbox account access is independent of the player's local library pins.
+    @kotlinx.serialization.Transient val xboxOwned: Boolean = false,
+    @kotlinx.serialization.Transient val xboxFreeOffer: Boolean = false,
 )
 
 private val primaryCatalogStoreKeys = setOf(

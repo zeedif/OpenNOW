@@ -359,6 +359,7 @@ internal class OpenNowVideoDecoderFactory(
     private val hdrEnabled: () -> Boolean = { false },
     private val decoderSurface: () -> DecoderSurfaceTarget? = { null },
     private val directJavaDecode: Boolean = false,
+    private val androidTv: Boolean = false,
     private val directSdrEnabled: () -> Boolean = { false },
     private val requestTextureOutput: (String) -> Unit = {},
 ) : VideoDecoderFactory {
@@ -430,7 +431,7 @@ internal class OpenNowVideoDecoderFactory(
                 mimeType = selectedCodec.mediaMimeType(),
             )
         } == true
-        val standardLowLatencyEnabled = shouldEnableMediaTekStandardLowLatency(
+        val standardLowLatencyEnabled = shouldEnableStandardLowLatency(
             decoderImplementationName = preferredName,
             requestedFps = exactRequestedFps,
             featureAdvertised = standardLowLatencyAdvertised,
@@ -458,6 +459,8 @@ internal class OpenNowVideoDecoderFactory(
                 standardLowLatencyEnabled = standardLowLatencyEnabled && !tuningRejected,
                 tuningEnabled = !tuningRejected,
                 preferredCodecName = preferredName.takeIf { it != hardwareDecoderImplementation },
+                preferLatestTexture = !directJavaDecode && !tuningRejected && codec == VideoCodec.H264 &&
+                    exactRequestedFps == 60 && preferredName.equals("c2.mtk.avc.decoder", ignoreCase = true),
             )
             // Recover before either transport abandons a working media connection. WebRTC
             // also reinitializes decoders, so retain the untuned choice across that lifecycle.
@@ -467,7 +470,7 @@ internal class OpenNowVideoDecoderFactory(
                     hardwareFactory.createDecoder(info)?.let { plain ->
                         // Keep startup cleanup/diagnostics around the retry without injecting
                         // performance hints, vendor keys or runtime low-latency parameters.
-                        LowLatencyVideoDecoder(plain, exactRequestedFps, false, tuningEnabled = false)
+                        untunedHardwareTextureDecoder(plain, exactRequestedFps)
                     }
                 },
                 reportFailure = { detail ->
@@ -478,15 +481,17 @@ internal class OpenNowVideoDecoderFactory(
                 },
             ) else tuned
         } else {
-            decoder
+            protectLowFpsTvDecoder(decoder, hardwareDecoder, exactRequestedFps, androidTv)
         }
         if (!directSdrEnabled()) return textureDecoder
         if (codec == null || hardwareDecoder == null || textureDecoder == null || hardwareDecoderImplementation == null) {
             requestTextureOutput("no approved hardware surface decoder")
             return textureDecoder
         }
+        val sdrMode = if (directJavaDecode) surfacePresentationMode
+            else webRtcSurfaceMode(androidTv, preferredName ?: hardwareDecoderImplementation, exactRequestedFps)
         val surfaceDecoder = MediaCodecSurfaceVideoDecoder(exactRequestedFps, decoderSurface,
-            hdr = false, presentationMode = surfacePresentationMode) { width, height, rate ->
+            hdr = false, presentationMode = sdrMode) { width, height, rate ->
             sdrSurfaceDecoderConfiguration(codec, hardwareDecoderImplementation,
                 preferredName ?: hardwareDecoderImplementation, width, height, rate,
                 tuneSelectedDecoder && !tuningRejected, nativeLowLatencyDecoderEnabled && !tuningRejected,
@@ -513,6 +518,21 @@ internal class OpenNowVideoDecoderFactory(
         private val ADVANCED_STREAM_CODECS = setOf(VideoCodec.H265, VideoCodec.AV1)
     }
 }
+
+private fun untunedHardwareTextureDecoder(decoder: VideoDecoder, fps: Int) =
+    LowLatencyVideoDecoder(decoder, fps, lowLatencyEnabled = false, tuningEnabled = false)
+
+// The 30 FPS TV profile normally skips tuning. Keep the startup cleanup used for
+// untuned retries: WebRTC sets running only after configure/start, so its own
+// release path can leave a failed codec allocated. Keep the 60 FPS bypass intact.
+internal fun protectLowFpsTvDecoder(
+    decoder: VideoDecoder?,
+    approvedHardwareDecoder: VideoDecoder?,
+    fps: Int,
+    androidTv: Boolean,
+): VideoDecoder? = if (androidTv && fps in 1..59 && decoder != null && decoder === approvedHardwareDecoder) {
+    untunedHardwareTextureDecoder(decoder, fps)
+} else decoder
 
 private fun String.toOpenNowVideoCodec(): VideoCodec? =
     when (uppercase(Locale.US)) {
@@ -559,14 +579,16 @@ internal fun isMediaTekMediaCodecDecoder(codecName: String?): Boolean {
     return normalized.contains("mtk") || normalized.contains("mediatek")
 }
 
-internal fun shouldEnableMediaTekStandardLowLatency(
+internal fun shouldEnableStandardLowLatency(
     decoderImplementationName: String?,
     requestedFps: Int,
     featureAdvertised: Boolean,
 ): Boolean =
-    requestedFps >= 60 &&
-        featureAdvertised &&
-        isMediaTekMediaCodecDecoder(decoderImplementationName)
+    requestedFps >= 60 && featureAdvertised && (
+        isMediaTekMediaCodecDecoder(decoderImplementationName) ||
+            decoderImplementationName.equals("c2.exynos.h264.decoder", ignoreCase = true) ||
+            decoderImplementationName.equals("c2.exynos.hevc.decoder", ignoreCase = true)
+        )
 
 internal fun VideoCodec.webRtcCodecName(): String =
     when (this) {
@@ -656,6 +678,9 @@ internal fun transientSignalingRetryDelayMs(failureCount: Int): Long? = when (fa
     else -> null
 }
 
+internal fun PeerConnection.IceConnectionState?.isMediaConnected(): Boolean =
+    this == PeerConnection.IceConnectionState.CONNECTED || this == PeerConnection.IceConnectionState.COMPLETED
+
 internal fun shouldPreserveMediaAfterSignalingFailure(
     disposition: SignalingFailureDisposition,
     iceState: PeerConnection.IceConnectionState?,
@@ -667,13 +692,7 @@ internal fun shouldPreserveMediaAfterSignalingFailure(
     ) {
         return false
     }
-    return when (iceState) {
-        PeerConnection.IceConnectionState.CHECKING,
-        PeerConnection.IceConnectionState.CONNECTED,
-        PeerConnection.IceConnectionState.COMPLETED,
-        -> true
-        else -> false
-    }
+    return iceState == PeerConnection.IceConnectionState.CHECKING || iceState.isMediaConnected()
 }
 
 private val TRANSIENT_SIGNALING_HTTP_STATUS =

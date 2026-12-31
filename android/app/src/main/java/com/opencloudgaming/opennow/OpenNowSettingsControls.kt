@@ -18,7 +18,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -59,6 +58,7 @@ import com.opencloudgaming.opennow.ui.controls.ControlRowLabels
 import com.opencloudgaming.opennow.ui.controls.ControlSection
 import com.opencloudgaming.opennow.ui.controls.ControlSliderRow
 import com.opencloudgaming.opennow.ui.controls.ControlSwitchRow
+import com.opencloudgaming.opennow.ui.controls.controlRowStyle
 import com.opencloudgaming.opennow.ui.controls.rememberShowControlDescription
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -85,6 +85,16 @@ private fun settingsSearchMatches(searchQuery: String, vararg terms: String): Bo
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     ControlSection(title = title, content = content)
+}
+
+@Composable
+internal fun SettingsSectionText(text: String, heading: Boolean = false) {
+    Text(
+        text,
+        modifier = Modifier.padding(vertical = controlRowStyle().groupedTextPadding),
+        style = if (heading) MaterialTheme.typography.titleSmall else MaterialTheme.typography.bodySmall,
+        color = if (heading) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 @Composable
@@ -271,7 +281,7 @@ internal fun ChoiceMenuRow(
     val showDescription = rememberShowControlDescription(label, description)
     BackHandler(enabled = enabled && expanded) { expanded = false }
     val autoLabel = stringResource(R.string.option_auto)
-    val style = com.opencloudgaming.opennow.ui.controls.controlRowStyle()
+    val style = controlRowStyle()
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val displayLabel = selectedLabel.ifBlank { autoLabel }
@@ -325,7 +335,7 @@ internal fun ChoiceMenuRow(
                     verticalInset = 4.dp,
                 )
             }
-            DropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
+            OpenNowDropdownMenu(expanded = enabled && expanded, onDismissRequest = { expanded = false }) {
                 val initialFocus = remember { FocusRequester() }
                 val selected = options.firstOrNull {
                     it.enabled && (if (selectedValue == null) it.label == selectedLabel else it.value == selectedValue)

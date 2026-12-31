@@ -2,13 +2,27 @@ package com.opencloudgaming.opennow
 
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.Surface
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.*
@@ -16,6 +30,8 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.graphics.asAndroidBitmap
 import com.opencloudgaming.opennow.xbox.XboxGamepad
 import com.opencloudgaming.opennow.xbox.XboxInput
+import com.opencloudgaming.opennow.xbox.XboxPlaytime
+import com.opencloudgaming.opennow.xbox.XboxTimeRow
 import org.junit.Rule
 import org.junit.Test
 
@@ -118,6 +134,40 @@ class ExpressiveSectionsInstrumentedTest {
         compose.onNodeWithText(compose.activity.getString(R.string.account_add)).performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun glassStreamSettingsShowQualityVideoAndConnection() {
+        val model = compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[OpenNowViewModel::class.java]
+        }
+        val settings = AppSettings().withInterfaceStyle(InterfaceStyle.LiquidGlass)
+        compose.setContent {
+            OpenNowTheme(settings, false) {
+                CompositionLocalProvider(LocalLightweightUi provides false) {
+                    Surface(color = Background) {
+                        MainShell(OpenNowUiState(settings = settings, page = AppPage.Settings, appearanceCustomizationUnlocked = true),
+                            model, TopBarMusicControl(false, false, false, {}), {})
+                    }
+                }
+            }
+        }
+        fun label(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        capture("glass-settings")
+        val quality = compose.activity.getString(R.string.settings_section_stream_quality)
+        if (compose.onAllNodesWithText(quality).fetchSemanticsNodes().isEmpty()) {
+            label(R.string.settings_category_stream).performScrollTo().performClick()
+        }
+        label(R.string.settings_section_stream_quality).assertIsDisplayed()
+        capture("glass-quality")
+        label(R.string.settings_video_output).performScrollTo().assertIsDisplayed()
+        capture("glass-video")
+        val proxyHint = compose.activity.getString(R.string.settings_session_proxy_hint)
+        compose.onNodeWithText(proxyHint).performScrollTo()
+        val clearance = with(compose.density) { 36.dp.toPx() }
+        compose.onNode(hasScrollAction() and hasAnyDescendant(hasText(proxyHint)))
+            .performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, clearance) }
+        compose.onNodeWithText(proxyHint).assertIsDisplayed()
+        capture("glass-connection")
+    }
+
     @Test fun generalSettingsKeepLanguageAndDataActionsReachable() {
         val model = compose.runOnIdle {
             androidx.lifecycle.ViewModelProvider(compose.activity)[OpenNowViewModel::class.java]
@@ -186,7 +236,9 @@ class ExpressiveSectionsInstrumentedTest {
         }
         compose.setContent {
             val state = OpenNowUiState(
-                settings = settings, page = page.value, games = games, newlyAddedGames = games.subList(1, 5),
+                // One featured game keeps the hero visible without auto-advancing the
+                // carousel forever under Compose's test clock on full-motion devices.
+                settings = settings, page = page.value, games = games, newlyAddedGames = listOf(games[1]),
                 libraryGames = games, adPolicy = null, appearanceCustomizationUnlocked = true,
             )
             OpenNowTheme(settings, false) {
@@ -282,11 +334,21 @@ class ExpressiveSectionsInstrumentedTest {
         compose.runOnIdle { check(saved == "xbox" && launched == "xbox") }
     }
 
+    @Test fun glassQueueSelectorBlocksTheBackdrop() {
+        checkQueueSelector(InterfaceStyle.LiquidGlass)
+    }
+
     @Test fun queueSelectorKeepsDefaultAndExplicitRoutingDistinct() {
+        checkQueueSelector(InterfaceStyle.Material3)
+    }
+
+    private fun checkQueueSelector(style: InterfaceStyle) {
+        val background = mutableStateOf(Color.White)
         val now = System.currentTimeMillis()
         val zone = PrintedWasteZone(QueuePosition = 5, LastUpdated = now / 1000, Region = "EU")
         val region = StreamRegion("EU Central", "https://eu-central.cloudmatchbeta.nvidiagrid.net/")
         val state = OpenNowUiState(
+            settings = AppSettings().withInterfaceStyle(style),
             printedWasteQueue = PrintedWasteQueueSnapshot(mapOf("NP-FRK-07" to zone), now, android.os.SystemClock.elapsedRealtime()),
             printedWasteMapping = mapOf("NP-FRK-07" to PrintedWasteServerMappingEntry(title = region.name)),
             printedWastePings = mapOf(region.url to 18L),
@@ -295,15 +357,28 @@ class ExpressiveSectionsInstrumentedTest {
         val launches = mutableListOf<String?>()
         compose.setContent {
             OpenNowTheme(state.settings, physicalControllerConnected = false) {
-                PrintedWasteSelectorOverlay(onDismissRequest = {}) {
-                    PrintedWasteSelectorContent(state, GameInfo(id = "sample", title = "Test Game"), {}, {},
-                        { launches.add(it) }, {})
+                Box(Modifier.fillMaxSize().background(background.value)) {
+                    PrintedWasteSelectorOverlay(onDismissRequest = {}) {
+                        PrintedWasteSelectorContent(state, GameInfo(id = "sample", title = "Test Game"), {}, {},
+                            { launches.add(it) }, {})
+                    }
                 }
             }
         }
         compose.onNodeWithText(compose.activity.getString(R.string.queue_best_route)).assertIsDisplayed()
-        compose.onNode(hasText(region.name) and isSelected()).performScrollTo().assertIsDisplayed()
-        capture("queue-picker")
+        val selected = compose.onNode(hasText(region.name) and isSelected()).performScrollTo().assertIsDisplayed()
+        if (style == InterfaceStyle.LiquidGlass) {
+            // The empty gutter beside the server row exposes the selector fill in both layouts.
+            val row = selected.fetchSemanticsNode().boundsInRoot
+            val x = row.right.toInt() + with(compose.density) { 6.dp.roundToPx() }
+            fun panelPixel() = compose.onRoot().captureToImage().toPixelMap()[x, row.center.y.toInt()]
+            val light = panelPixel()
+            compose.runOnIdle { background.value = Color.Black }
+            check(light == panelPixel()) { "Backdrop leaked through the queue selector" }
+            capture("glass-queue-picker")
+        } else {
+            capture("queue-picker")
+        }
         compose.onNodeWithText(compose.activity.getString(R.string.store_selector_default))
             .assertHeightIsAtLeast(52.dp).performClick()
         compose.onNodeWithText(compose.activity.getString(R.string.action_launch)).performClick()
@@ -327,6 +402,166 @@ class ExpressiveSectionsInstrumentedTest {
         glass.assertIsSelected()
         compose.runOnIdle { streaming.value = true }
         glass.assertIsSelected()
+    }
+
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 26)
+    @Test fun glassStreamControlsKeepActionsAndTransparency() {
+        val settings = AppSettings().withInterfaceStyle(InterfaceStyle.LiquidGlass)
+        val background = mutableStateOf(0f)
+        val panel = mutableStateOf(false)
+        val exiting = mutableStateOf(false)
+        compose.setContent {
+            OpenNowTheme(settings, physicalControllerConnected = false, prioritizeStream = true) {
+                check(LocalLightweightUi.current && rememberTabBackdrop(true) == null)
+                Box(Modifier.fillMaxSize().background(Color(0xff36466a)), contentAlignment = Alignment.Center) {
+                    when {
+                        exiting.value -> StreamExitConfirmation("Test game", { exiting.value = false }, { error("Unexpected exit") })
+                        panel.value -> StreamPanelFrame("Test game", "60 FPS", StreamControlsPage.Main,
+                            onBack = {}, onClose = { panel.value = false }, onButtonTone = {}) { _, _ ->
+                            item { StreamAudioRow(audioMuted = false) {} }
+                            item { StreamStatusBarRow(settings, statsVisible = true) {} }
+                            item { StreamExitButton(Modifier.fillMaxWidth()) { exiting.value = true } }
+                        }
+                        else -> StreamStatsPill(
+                            streamStats = StreamRuntimeStats(), streamSettings = settings.stream,
+                            style = StreamStatsStyle.Compact,
+                            metrics = StreamStatsMetrics(fps = false, ping = false, battery = false, connection = false),
+                            sessionStartBatteryPercent = null, sessionStartedAtMs = 0, sessionNowMs = 0,
+                            backgroundAlpha = background.value, serverLocation = null,
+                            keyboardButtonEnabled = true, onKeyboardOpen = {},
+                            modifier = Modifier.testTag("stats"), preview = true,
+                        )
+                    }
+                }
+            }
+        }
+        // The top edge must disappear along with the fill when the player turns it off.
+        fun hasBackground(): Boolean {
+            val pixels = compose.onNodeWithTag("stats").captureToImage().toPixelMap()
+            return (0 until pixels.height / 5).any { pixels[pixels.width / 2, it] != pixels[0, 0] }
+        }
+        check(!hasBackground())
+        compose.runOnIdle { background.value = .6f }
+        check(hasBackground())
+        compose.runOnIdle { panel.value = true }
+        fun label(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        fun action(id: Int) = compose.onNodeWithContentDescription(compose.activity.getString(id))
+        action(R.string.stream_panel_expand).performClick()
+        action(R.string.stream_panel_collapse).performClick()
+        capture("glass-panel")
+        val exit = label(R.string.stream_panel_exit).performScrollTo()
+        val list = compose.onNode(hasScrollToIndexAction()).fetchSemanticsNode().boundsInRoot
+        check(list.bottom - exit.fetchSemanticsNode().boundsInRoot.bottom <= with(compose.density) { 24.dp.toPx() })
+        exit.performClick()
+        capture("glass-exit")
+        val buttons = listOf(R.string.stream_exit_keep_playing, R.string.stream_exit_confirm).map { id ->
+            val button = label(id).assertIsDisplayed()
+            val layouts = mutableListOf<TextLayoutResult>()
+            button.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+            val layout = layouts.single()
+            check(!layout.hasVisualOverflow) {
+                "Clipped exit action ${compose.activity.getString(id)}: ${layout.size} vs " +
+                    "${layout.multiParagraph.width}x${layout.multiParagraph.height}, lines=${layout.lineCount}"
+            }
+            button.fetchSemanticsNode().boundsInRoot
+        }
+        check(buttons.maxOf { it.right } - buttons.minOf { it.left } <= with(compose.density) { 440.dp.toPx() })
+        label(R.string.stream_exit_keep_playing).performClick()
+        label(R.string.stream_panel_done).performClick()
+        compose.onNodeWithTag("stats").assertIsDisplayed()
+    }
+
+    @Test fun glassTvExitKeepsDpadFocusOnActions() {
+        val settings = AppSettings().withInterfaceStyle(InterfaceStyle.LiquidGlass)
+        val visible = mutableStateOf(true)
+        compose.setContent {
+            val input = LocalInputModeManager.current
+            SideEffect { input.requestInputMode(InputMode.Keyboard) }
+            OpenNowTheme(settings, physicalControllerConnected = true, prioritizeStream = true, androidTvProfile = true) {
+                CompositionLocalProvider(LocalControllerFocusEnabled provides true, LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Box(Modifier.fillMaxSize()) {
+                        Button(onClick = { error("Focus escaped into the stream") }, modifier = Modifier.align(Alignment.TopCenter)) {
+                            androidx.compose.material3.Text("Background")
+                        }
+                        if (visible.value) StreamExitConfirmation("Test game",
+                            onKeepPlaying = { visible.value = false }, onExit = { error("Unexpected exit") })
+                    }
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(160)
+        val keep = compose.onNodeWithText(compose.activity.getString(R.string.stream_exit_keep_playing))
+        val exit = compose.onNodeWithText(compose.activity.getString(R.string.stream_exit_confirm))
+        keep.assertIsFocused().performKeyInput { pressKey(Key.DirectionUp) }
+        keep.assertIsFocused().performKeyInput { pressKey(Key.DirectionRight) }
+        exit.assertIsFocused().performKeyInput { pressKey(Key.DirectionLeft) }
+        keep.assertIsFocused().performKeyInput { pressKey(Key.DirectionCenter) }
+        exit.assertDoesNotExist()
+        compose.runOnIdle { check(!visible.value) }
+    }
+
+    @Test fun streamOverlaysHonorReducedMotion() {
+        val menu = mutableStateOf(true)
+        compose.setContent {
+            OpenNowTheme(AppSettings(), physicalControllerConnected = false, prioritizeStream = true) {
+                Box(Modifier.fillMaxSize()) {
+                    AnimatedStreamMenu(menu.value, Modifier.align(Alignment.TopStart)) {
+                        Box(Modifier.size(48.dp).testTag("menu"))
+                    }
+                    if (!menu.value) AnimatedLaunchOverlay(Modifier.align(Alignment.TopStart)) {
+                        Box(Modifier.size(48.dp).testTag("exit"))
+                    }
+                }
+            }
+        }
+        compose.onNodeWithTag("menu").assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
+        try {
+            compose.runOnIdle { menu.value = false }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithTag("menu").assertDoesNotExist()
+            compose.onNodeWithTag("exit").assertIsDisplayed().assertTopPositionInRootIsEqualTo(0.dp)
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+    }
+
+    @Test fun glassMenusAndInputDialogStayInteractive() {
+        val settings = AppSettings().withInterfaceStyle(InterfaceStyle.LiquidGlass)
+        val selected = mutableStateOf("Auto")
+        val prompt = mutableStateOf(false)
+        val choices = mutableListOf<Boolean>()
+        compose.setContent {
+            OpenNowTheme(settings, physicalControllerConnected = false) {
+                Box(Modifier.fillMaxSize().background(Background).glassBackdrop().padding(16.dp)) {
+                    ChoiceRow("Codec", listOf("Auto", "H.264", "H.265", "AV1"), selected.value) {
+                        selected.value = it
+                        prompt.value = true
+                    }
+                    if (prompt.value) StreamLaunchInputModeDialog(
+                        keyboardMouseConnected = false, websiteClientMode = false,
+                        onNativeTouch = { choices.add(it); prompt.value = false },
+                        onController = { error("Unexpected controller selection") }, onDismiss = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Codec").performClick()
+        val option = compose.onNode(hasText("H.265") and hasAnyAncestor(isPopup()))
+        option.assertIsDisplayed()
+        if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("capture") == "true") {
+            val screenshot = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            java.io.File(compose.activity.getExternalFilesDir(null), "glass-menu.png").outputStream().use {
+                screenshot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+        option.performClick()
+        compose.onNode(isPopup()).assertDoesNotExist()
+        capture("glass-input", compose.onNode(isDialog()))
+        compose.onNodeWithText(compose.activity.getString(R.string.stream_input_remember_for_game)).performClick()
+        compose.onNodeWithText(compose.activity.getString(R.string.stream_input_use_native_touch)).performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
+        compose.runOnIdle { check(choices == listOf(true) && selected.value == "H.265") }
     }
 
     @Test fun tabsPreservePageAndSearchAcrossStyles() {
@@ -523,6 +758,37 @@ class ExpressiveSectionsInstrumentedTest {
         }
     }
 
+    @Test fun xboxMenuShowsServerTimeAndCanSwitchToTheGamepad() {
+        val model = compose.runOnIdle {
+            androidx.lifecycle.ViewModelProvider(compose.activity)[OpenNowViewModel::class.java]
+        }
+        val settings = AppSettings()
+        val overlay = androidx.compose.runtime.mutableStateOf<PartnerOverlay?>(PartnerOverlay.Menu)
+        val native = androidx.compose.runtime.mutableStateOf(true)
+        compose.setContent {
+            OpenNowTheme(settings, false) {
+                Box(Modifier.fillMaxSize()) {
+                    PartnerStreamOverlay(
+                        "xbox:test", "Test Game", settings, settings.stream, false, StreamRuntimeStats(), model,
+                        overlay.value, show = { overlay.value = it }, touchVisible = true, setTouchVisible = {},
+                        setMuted = {}, openProviderMenu = {}, onExit = {}, keyboardAvailable = true,
+                        nativeTouch = native.value, setNativeTouch = { native.value = it },
+                        timerRow = { XboxTimeRow(XboxPlaytime(345, false, 0)) },
+                    )
+                }
+            }
+        }
+        fun label(id: Int) = compose.onNodeWithText(compose.activity.getString(id))
+        compose.onNodeWithText(compose.activity.getString(R.string.xbox_playtime_paused, "5:45")).assertIsDisplayed()
+        label(R.string.stream_panel_keyboard).assertExists()
+        capture("xbox-native-menu")
+        label(R.string.controls_title).performScrollTo().performClick()
+        label(R.string.controls_edit_layout).assertDoesNotExist()
+        label(R.string.stream_input_use_native_touch).performClick()
+        label(R.string.controls_edit_layout).assertExists()
+        compose.runOnIdle { check(!native.value) }
+    }
+
     @Test fun partnerMenuSupportsSharedActionsAndFiltersProviderControls() {
         val model = compose.runOnIdle {
             androidx.lifecycle.ViewModelProvider(compose.activity)[OpenNowViewModel::class.java]
@@ -625,28 +891,50 @@ class ExpressiveSectionsInstrumentedTest {
     }
 
     @Test fun liveQueueShowsPositionAndClearsItWhenConnecting() {
+        checkLiveQueue(InterfaceStyle.Material3, "live-queue")
+    }
+
+    @Test fun glassQueueAlignsPositionWithActionsAndClearsItWhenConnecting() {
+        checkLiveQueue(InterfaceStyle.LiquidGlass, "glass-queue")
+    }
+
+    private fun checkLiveQueue(style: InterfaceStyle, screenshot: String) {
         val model = compose.runOnIdle {
             androidx.lifecycle.ViewModelProvider(compose.activity)[OpenNowViewModel::class.java]
         }
         val state = androidx.compose.runtime.mutableStateOf(OpenNowUiState(
+            settings = AppSettings().withInterfaceStyle(style),
             streamStatus = "queue",
             queuePosition = 42,
             streamGame = GameInfo(id = "test", title = "Test Game",
                 tvBannerUrl = "android.resource://${compose.activity.packageName}/${R.drawable.catalog_colorful_abstract_background}"),
         ))
+        val loading = java.util.concurrent.atomic.AtomicInteger()
         compose.setContent {
             OpenNowTheme(state.value.settings, physicalControllerConnected = false) {
-                QueueLoadingScreen(state.value, model)
+                CompositionLocalProvider(LocalImageLoadingTracker provides { delta -> loading.addAndGet(delta) }) {
+                    Box(Modifier.fillMaxSize().background(Color.Black)) {
+                        QueueLoadingScreen(state.value, model)
+                    }
+                }
             }
         }
         val position = compose.onNodeWithContentDescription(compose.activity.getString(R.string.queue_position, 42))
         position.assertIsDisplayed()
-        for (id in listOf(R.string.action_minimize, R.string.action_cancel)) {
+        val actions = listOf(R.string.action_minimize, R.string.action_cancel).map { id ->
             compose.onNodeWithText(compose.activity.getString(id)).assertIsDisplayed().assertHasClickAction()
+                .fetchSemanticsNode().boundsInRoot
         }
-        capture("live-queue")
+        if (style == InterfaceStyle.LiquidGlass) {
+            val row = position.fetchSemanticsNode().boundsInRoot
+            org.junit.Assert.assertEquals(row.left, actions.minOf { it.left }, 1f)
+            org.junit.Assert.assertEquals(row.right, actions.maxOf { it.right }, 1f)
+        }
+        compose.waitUntil(10_000) { loading.get() == 0 }
+        capture(screenshot)
         compose.runOnIdle { state.value = state.value.copy(launchPhase = "Connecting stream") }
         position.assertDoesNotExist()
         compose.onNodeWithText(compose.activity.getString(R.string.queue_connecting_stream)).assertIsDisplayed()
+        capture("$screenshot-connecting")
     }
 }

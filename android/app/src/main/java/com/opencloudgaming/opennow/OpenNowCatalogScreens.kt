@@ -81,7 +81,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
 import androidx.compose.foundation.rememberScrollState
@@ -204,6 +204,7 @@ import java.util.Locale
 import java.util.Date
 import java.util.TimeZone
 import java.text.DateFormat
+import com.opencloudgaming.opennow.ui.theme.LocalReduceForegroundMotion
 import com.opencloudgaming.opennow.ui.theme.LocalReduceMotion
 import com.opencloudgaming.opennow.ui.theme.OpenNowMotion
 import com.opencloudgaming.opennow.ui.theme.OpenNowPalette
@@ -260,7 +261,7 @@ internal fun HomeScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val showSearch = searchRequested || state.catalogSearch.isNotBlank()
-    val resultsOnly = showSearch || filterActive
+    val resultsOnly = !shouldShowStoreDiscoverySections(showSearch, filterActive)
     val physicalControllerConnected = rememberPhysicalControllerConnected(
         enabled = hideChromeWhenScrolled && !tvProfile,
     )
@@ -352,90 +353,32 @@ internal fun HomeScreen(
                             }
                         },
                 ) {
-                    if (
-                        shouldShowCatalogLoadingPlaceholder(
-                            queryLoading = state.catalogQueryLoading,
-                            loadingGames = state.loadingGames,
-                            hasVisibleGames = visibleGames.isNotEmpty(),
-                        )
-                    ) {
-                        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(Modifier.padding(horizontal = OpenNowSpacing.ScreenEdge)) {
-                                StoreScrollableControls(
-                                    state = state,
-                                    onSortChange = viewModel::setCatalogSort,
-                                    onFilterToggle = viewModel::toggleCatalogFilter,
-                                    showToolbar = !controlsInTopBar,
-                                    catalogAdAccess = catalogAdAccess,
-                                )
-                            }
-                            if (resultsOnly) {
-                                SectionHeader(
-                                    title = stringResource(R.string.store_results),
-                                    modifier = Modifier.padding(
-                                        start = OpenNowSpacing.ScreenEdge,
-                                        top = OpenNowSpacing.lg,
-                                        end = OpenNowSpacing.ScreenEdge,
-                                        bottom = OpenNowSpacing.sm,
-                                    ),
-                                )
-                            } else {
-                                CatalogTopAdRow(catalogAdAccess, AppPage.Home, Modifier.padding(horizontal = OpenNowSpacing.ScreenEdge))
-                            }
-                            if (!resultsOnly && !tvProfile && !landscapeLayout) {
-                                PortraitStoreLoadingPlaceholder(
-                                    expressiveUi = state.settings.expressiveUi,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                RefreshingGamesPlaceholder(
-                                    settings = state.settings,
-                                    tvProfile = tvProfile,
-                                    storeLayout = !resultsOnly,
-                                    storeRailCount = if (resultsOnly) {
-                                        0
-                                    } else {
-                                        storeStartRailGroups(
-                                            games = visibleGames,
-                                            libraryGames = state.libraryGames,
-                                            favoriteIds = state.settings.favoriteGameIds,
-                                            queuedGameKeys = state.queuedGameKeys,
-                                            dismissedContinuePlaying = state.dismissedContinuePlaying,
-                                        ).visibleGroupCount.coerceAtLeast(1)
-                                    },
-                                    animate = false,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    } else {
-                        StoreGameGrid(
-                            games = visibleGames,
-                            favoriteIds = state.settings.favoriteGameIds,
-                            settings = state.settings,
-                            tvProfile = tvProfile,
-                            state = state,
-                            onSelect = selectGameWithHaptic,
-                            onSelectFromRail = selectRailGameWithHaptic,
-                            onFavorite = viewModel::updateFavorites,
-                            onPlay = viewModel::play,
-                            onChooseStore = viewModel::chooseStore,
-                            onSortChange = viewModel::setCatalogSort,
-                            onFilterToggle = viewModel::toggleCatalogFilter,
-                            onLandscapeNewGamesCollapsedChange = viewModel::setLandscapeNewGamesHeroCollapsed,
-                            onClearSearch = {
-                                viewModel.setCatalogSearch("")
-                                onSearchDismissed()
-                            },
-                            onClearFilters = viewModel::clearCatalogFilters,
-                            gridState = gridState,
-                            showToolbar = !controlsInTopBar,
-                            topFocusRequester = topBarFocusRequester,
-                            resultsOnly = resultsOnly,
-                            catalogAdAccess = catalogAdAccess,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    StoreGameGrid(
+                        games = visibleGames,
+                        favoriteIds = state.settings.favoriteGameIds,
+                        settings = state.settings,
+                        tvProfile = tvProfile,
+                        state = state,
+                        onSelect = selectGameWithHaptic,
+                        onSelectFromRail = selectRailGameWithHaptic,
+                        onFavorite = viewModel::updateFavorites,
+                        onPlay = viewModel::play,
+                        onChooseStore = viewModel::chooseStore,
+                        onSortChange = viewModel::setCatalogSort,
+                        onFilterToggle = viewModel::toggleCatalogFilter,
+                        onLandscapeNewGamesCollapsedChange = viewModel::setLandscapeNewGamesHeroCollapsed,
+                        onClearSearch = {
+                            viewModel.setCatalogSearch("")
+                            onSearchDismissed()
+                        },
+                        onClearFilters = viewModel::clearCatalogFilters,
+                        gridState = gridState,
+                        showToolbar = !controlsInTopBar,
+                        topFocusRequester = topBarFocusRequester,
+                        resultsOnly = resultsOnly,
+                        catalogAdAccess = catalogAdAccess,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                     if (showScrollActions) {
                         Box(Modifier.align(Alignment.BottomEnd).padding(2.dp)) {
                             StoreScrollActionButton(
@@ -718,15 +661,17 @@ internal fun LibraryScreen(
                     modifier = Modifier.padding(horizontal = OpenNowSpacing.ScreenEdge),
                 )
                 CatalogAdPrivacyOptions(catalogAdAccess)
+                val gridModifier = Modifier.weight(1f).glassSectionPanel()
+                val gridTopInset = if (glassEnabled) OpenNowSpacing.md else OpenNowSpacing.xs
                 if (state.loadingGames && state.libraryGames.isEmpty()) {
                     if (!showSearch && state.libraryFilterIds.isEmpty()) {
                         CatalogTopAdRow(catalogAdAccess, AppPage.Library, Modifier.padding(horizontal = OpenNowSpacing.ScreenEdge))
                     }
-                    RefreshingGamesPlaceholder(
+                    LibraryGridSkeleton(
                         settings = state.settings,
                         tvProfile = tvProfile,
-                        topContentPadding = OpenNowSpacing.xs,
-                        modifier = Modifier.weight(1f),
+                        topContentPadding = gridTopInset,
+                        modifier = gridModifier,
                     )
                 } else {
                     GameGrid(
@@ -745,12 +690,9 @@ internal fun LibraryScreen(
                             shelfHeader = localAppsHeaderFocusRequester,
                             topBar = topBarFocusRequester,
                         ),
-                        modifier = Modifier.weight(1f),
+                        modifier = gridModifier,
                         gridState = gridState,
-                        // Everything above already ends on the Column's 8dp gap, so the grid adds a
-                        // hairline rather than its full 12dp inset: those two stacked were the
-                        // paragraph-sized hole between the filter row and the first row of posters.
-                        topContentPadding = OpenNowSpacing.xs,
+                        topContentPadding = gridTopInset,
                         catalogAdAccess = catalogAdAccess.takeIf { !showSearch && state.libraryFilterIds.isEmpty() },
                         emptyContent = {
                             val hasSearch = state.librarySearch.isNotBlank()
@@ -1077,44 +1019,6 @@ private fun SearchEmptyState(
     }
 }
 
-// The cold Store only needs a loading cue while the real grid is being prepared.
-@Composable
-private fun PortraitStoreLoadingPlaceholder(expressiveUi: Boolean, modifier: Modifier = Modifier) {
-    val placeholder = OpenNowPalette.ShimmerBase
-    Column(
-        modifier.fillMaxWidth().padding(horizontal = OpenNowSpacing.ScreenEdge, vertical = OpenNowSpacing.md),
-        verticalArrangement = Arrangement.spacedBy(OpenNowSpacing.md),
-    ) {
-        Spacer(Modifier.width(112.dp).height(16.dp).background(placeholder, RoundedCornerShape(4.dp)))
-        Spacer(
-            Modifier.fillMaxWidth()
-                .aspectRatio(heroAspectRatio(tvProfile = false, landscape = false))
-                .background(placeholder, RoundedCornerShape(if (expressiveUi) 24.dp else 16.dp)),
-        )
-    }
-}
-
-@Composable
-private fun RefreshingGamesPlaceholder(
-    settings: AppSettings,
-    tvProfile: Boolean,
-    storeLayout: Boolean = false,
-    storeRailCount: Int = 0,
-    topContentPadding: Dp? = null,
-    animate: Boolean = true,
-    modifier: Modifier = Modifier,
-) {
-    GameGridSkeleton(
-        settings = settings,
-        tvProfile = tvProfile,
-        storeLayout = storeLayout,
-        storeRailCount = storeRailCount,
-        topContentPadding = topContentPadding,
-        animate = animate,
-        modifier = modifier,
-    )
-}
-
 internal val LocalShimmerOffset = compositionLocalOf<State<Float>?> { null }
 internal val LocalTvLoadingPulse = compositionLocalOf<State<Float>?> { null }
 internal val LocalTvLoadingProfile = staticCompositionLocalOf { false }
@@ -1136,6 +1040,7 @@ internal fun shouldAnimateCatalogLoading(
 internal fun CatalogImageLoadingAnimationProvider(
     tvProfile: Boolean,
     catalogScrolling: Boolean,
+    showingSkeleton: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     var loadingImageCount by remember { mutableIntStateOf(0) }
@@ -1151,7 +1056,7 @@ internal fun CatalogImageLoadingAnimationProvider(
     // image had loaded. On a 120 Hz display that kept the entire app scheduling frames while idle.
     // Start the one shared clock only while at least one visible image actually shows a shimmer.
     val animate = !catalogScrolling && shouldAnimateCatalogLoading(
-        loadingImageCount = if (hasLoadingImages) 1 else 0,
+        loadingImageCount = if (showingSkeleton || hasLoadingImages) 1 else 0,
         reduceMotion = LocalReduceMotion.current,
     )
     val driver: State<Float>? = if (animate) {
@@ -1182,13 +1087,10 @@ internal fun CatalogImageLoadingAnimationProvider(
 }
 
 @Composable
-private fun GameGridSkeleton(
+private fun LibraryGridSkeleton(
     settings: AppSettings,
     tvProfile: Boolean,
-    storeLayout: Boolean,
-    storeRailCount: Int,
-    topContentPadding: Dp?,
-    animate: Boolean,
+    topContentPadding: Dp,
     modifier: Modifier = Modifier,
 ) {
     val compact = settings.compactGameCards
@@ -1200,56 +1102,10 @@ private fun GameGridSkeleton(
         controllerActionMode = controllerActionMode,
     )
 
-    val shimmerOffset: State<Float>?
-    val tvPulse: State<Float>?
-    // Under reduced motion the skeletons still show — they just stop animating. A never-ending
-    // sweep is exactly the kind of movement the setting exists to stop.
-    if (!animate || LocalReduceMotion.current) {
-        shimmerOffset = null
-        tvPulse = null
-    } else if (tvProfile) {
-        val transition = rememberInfiniteTransition(label = "loading-pulse-global")
-        val pulse = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = LinearEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-            label = "loading-pulse-global",
-        )
-        shimmerOffset = null
-        tvPulse = pulse
-    } else {
-        val transition = rememberInfiniteTransition(label = "shimmer-global")
-        val shimmer = transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = SHIMMER_CYCLE_DURATION_MS, easing = LinearEasing),
-            ),
-            label = "shimmer-offset-global",
-        )
-        shimmerOffset = shimmer
-        tvPulse = null
-    }
-
-    CompositionLocalProvider(
-        LocalImageLoadingAnimationsEnabled provides animate,
-        LocalShimmerOffset provides shimmerOffset,
-        LocalTvLoadingPulse provides tvPulse,
-    ) {
+    CatalogImageLoadingAnimationProvider(tvProfile, catalogScrolling = false, showingSkeleton = true) {
         BoxWithConstraints(modifier.fillMaxSize()) {
             val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile, dualScreenTop = LocalDualScreenTopLayout.current)
-            val contentPadding = gridSpec.contentPadding.withTop(
-                when {
-                    storeLayout && landscapeLayout && !tvProfile -> 0.dp
-                    else -> topContentPadding
-                },
-            )
-            val placeholderItems = remember(gridSpec.columnCount, storeLayout) {
-                List(catalogSkeletonPlaceholderCount(gridSpec.columnCount, storeLayout)) { it }
-            }
+            val contentPadding = gridSpec.contentPadding.withTop(topContentPadding)
             LazyVerticalGrid(
                 modifier = Modifier.fillMaxSize(),
                 columns = gridSpec.cells,
@@ -1258,36 +1114,26 @@ private fun GameGridSkeleton(
                 verticalArrangement = Arrangement.spacedBy(gridSpec.verticalSpacing),
                 userScrollEnabled = false,
             ) {
-                if (storeLayout) {
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        StoreStartRailsSkeleton(
-                            settings = settings,
-                            tvProfile = tvProfile,
-                            railCount = storeRailCount,
-                        )
-                    }
-                    item(span = { GridItemSpan(maxLineSpan) }) {
-                        SkeletonSectionHeader(
-                            modifier = Modifier.padding(
-                                top = OpenNowSpacing.lg,
-                                bottom = OpenNowSpacing.sm,
-                            ),
-                        )
-                    }
-                }
-                gridItems(placeholderItems, key = { it }) {
-                    GameCardSkeleton(
-                        expressiveUi = settings.expressiveUi,
-                        tvProfile = tvProfile,
-                        thumbnailFavoriteOverlay = shouldShowCatalogFavoriteIcon(settings),
-                        showCardTitles = !artworkOnly && shouldShowCatalogCardTitles(
-                            tvProfile = tvProfile,
-                            enabled = settings.showCardTitles,
-                        ),
-                    )
-                }
+                skeletonCards(gridSpec.columnCount, settings, tvProfile, artworkOnly, storeLayout = false)
             }
         }
+    }
+}
+
+private fun LazyGridScope.skeletonCards(
+    columns: Int,
+    settings: AppSettings,
+    tvProfile: Boolean,
+    artworkOnly: Boolean,
+    storeLayout: Boolean,
+) {
+    items(catalogSkeletonPlaceholderCount(columns, storeLayout), contentType = { "skeleton" }) {
+        GameCardSkeleton(
+            expressiveUi = settings.expressiveUi,
+            tvProfile = tvProfile,
+            thumbnailFavoriteOverlay = shouldShowCatalogFavoriteIcon(settings),
+            showCardTitles = !artworkOnly && shouldShowCatalogCardTitles(tvProfile, settings.showCardTitles),
+        )
     }
 }
 
@@ -1295,14 +1141,16 @@ private fun GameGridSkeleton(
 private fun StoreStartRailsSkeleton(
     settings: AppSettings,
     tvProfile: Boolean,
-    railCount: Int,
+    rails: StoreStartRailGroups,
+    hasHeroSource: Boolean,
 ) {
     val landscapeLayout = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val showFeaturedHero = shouldShowStoreHero(
+    val showFeaturedHero = hasHeroSource && shouldShowStoreHero(
         tvProfile = tvProfile,
         landscape = landscapeLayout,
         landscapeEnabled = settings.landscapeNewGamesHero,
     )
+    if (!showFeaturedHero && rails.isEmpty) return
     Column(
         Modifier
             .fillMaxWidth()
@@ -1316,8 +1164,10 @@ private fun StoreStartRailsSkeleton(
                 landscapeLayout = landscapeLayout,
             )
         }
-        repeat(railCount.coerceAtLeast(1)) {
+        for (rail in listOf(rails.continuePlaying, rails.inQueue, rails.favorites)) {
+            if (rail.isEmpty()) continue
             StoreRailSectionSkeleton(
+                count = rail.size,
                 expressiveUi = settings.expressiveUi,
                 tvProfile = tvProfile,
                 landscapeLayout = landscapeLayout,
@@ -1346,8 +1196,11 @@ private fun StoreHeroSkeleton(
     ) {
         SkeletonSectionHeader(
             showSubtitle = true,
-            reserveTrailingAction = landscapeLayout && !tvProfile,
+            reserveTrailingAction = shouldOfferStoreHeroCollapse(tvProfile, landscapeLayout),
         )
+        if (shouldOfferStoreHeroCollapse(tvProfile, landscapeLayout) && settings.landscapeNewGamesHeroCollapsed) {
+            return@Column
+        }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1363,13 +1216,13 @@ private fun StoreHeroSkeleton(
             shadowElevation = 1.dp,
         ) {
             Box(Modifier.fillMaxSize().clip(shape)) {
-                LoadingShimmer(Modifier.fillMaxSize())
+                LoadingShimmer(Modifier.fillMaxSize(), baseColor = PanelAlt)
                 Column(
                     Modifier
                         .align(Alignment.BottomStart)
-                        .fillMaxWidth(0.56f)
+                        .fillMaxWidth(0.74f)
                         .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     SkeletonLine(widthFraction = 1f, height = 18.dp)
                     SkeletonLine(widthFraction = 0.52f, height = 10.dp)
@@ -1383,12 +1236,13 @@ private fun StoreHeroSkeleton(
                     )
                 }
                 LoadingShimmer(
-                    Modifier
+                    modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(14.dp)
                         .width(58.dp)
                         .height(19.dp)
                         .clip(RoundedCornerShape(999.dp)),
+                    baseColor = TextMuted.copy(alpha = 0.25f),
                 )
             }
         }
@@ -1419,6 +1273,7 @@ private fun SkeletonSectionHeader(
 
 @Composable
 private fun StoreRailSectionSkeleton(
+    count: Int,
     expressiveUi: Boolean,
     tvProfile: Boolean,
     landscapeLayout: Boolean,
@@ -1427,7 +1282,7 @@ private fun StoreRailSectionSkeleton(
 ) {
     val spacing = OpenNowSpacing.md
     val contentInset = OpenNowSpacing.ScreenEdge
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(OpenNowSpacing.sm)) {
         SkeletonSectionHeader()
         BoxWithConstraints(
             Modifier
@@ -1450,7 +1305,7 @@ private fun StoreRailSectionSkeleton(
                     .padding(horizontal = contentInset),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
-                repeat(visibleCount) {
+                repeat(minOf(count, visibleCount)) {
                     StoreRailGameCardSkeleton(
                         width = cardWidth,
                         expressiveUi = expressiveUi,
@@ -1470,7 +1325,7 @@ private fun StoreRailGameCardSkeleton(
     tvProfile: Boolean,
     showFavoriteIcon: Boolean,
 ) {
-    val shape = RoundedCornerShape(if (expressiveUi) 12.dp else 8.dp)
+    val shape = RoundedCornerShape(if (expressiveUi) OpenNowRadius.md else OpenNowRadius.sm)
     Surface(
         modifier = Modifier
             .width(width)
@@ -1490,7 +1345,7 @@ private fun StoreRailGameCardSkeleton(
         shadowElevation = 1.dp,
     ) {
         Box(Modifier.fillMaxSize().clip(shape)) {
-            LoadingShimmer(Modifier.fillMaxSize())
+            LoadingShimmer(Modifier.fillMaxSize(), baseColor = PanelAlt)
             if (showFavoriteIcon) {
                 SkeletonCircle(
                     size = 34.dp,
@@ -1514,6 +1369,7 @@ private fun GameCardSkeleton(
     val cardShape = RoundedCornerShape(if (expressiveUi) OpenNowRadius.md else OpenNowRadius.sm)
     Column(
         Modifier
+            .testTag("catalog-loading-card")
             .fillMaxWidth()
             .padding(vertical = if (tvProfile) CATALOG_CONTROLLER_FOCUS_INSET else 0.dp),
     ) {
@@ -1524,7 +1380,7 @@ private fun GameCardSkeleton(
                 shape = cardShape,
             ) {
                 Box(Modifier.fillMaxSize()) {
-                    LoadingShimmer(Modifier.fillMaxSize())
+                    LoadingShimmer(Modifier.fillMaxSize(), baseColor = PanelAlt)
                     if (thumbnailFavoriteOverlay) {
                         SkeletonCircle(
                             size = 34.dp,
@@ -1592,6 +1448,7 @@ private fun SkeletonLine(
             .fillMaxWidth(widthFraction)
             .height(height)
             .clip(RoundedCornerShape(999.dp)),
+        baseColor = TextMuted.copy(alpha = 0.25f),
     )
 }
 
@@ -1601,6 +1458,7 @@ private fun SkeletonCircle(size: Dp, modifier: Modifier = Modifier) {
         modifier
             .size(size)
             .clip(CircleShape),
+        baseColor = TextMuted.copy(alpha = 0.25f),
     )
 }
 
@@ -1757,7 +1615,12 @@ private fun StoreGameGrid(
     catalogAdAccess: CatalogAdAccess? = null,
     modifier: Modifier = Modifier,
 ) {
-    if (games.isEmpty()) {
+    val loading = shouldShowCatalogLoadingPlaceholder(
+        queryLoading = state.catalogQueryLoading,
+        loadingGames = state.loadingGames,
+        hasVisibleGames = games.isNotEmpty(),
+    )
+    if (!loading && games.isEmpty()) {
         Column(modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StoreScrollableControls(state, onSortChange, onFilterToggle, showToolbar, catalogAdAccess)
             if (!resultsOnly) {
@@ -1798,16 +1661,13 @@ private fun StoreGameGrid(
     val showControlsHeader = !state.error.isNullOrBlank() ||
         (!LocalDualScreenTopLayout.current && (showToolbar || state.catalogFilterIds.isNotEmpty())) ||
         catalogAdAccess?.consent?.showPrivacyChoices == true
-    val showDiscoverySections = shouldShowStoreDiscoverySections(
-        searchActive = state.catalogSearch.isNotBlank(),
-        filterActive = state.catalogFilterIds.isNotEmpty(),
-    )
+    val showDiscoverySections = !resultsOnly
     val startRails = remember(
         IdentityKey(games), IdentityKey(state.libraryGames), favoriteIds, state.queuedGameKeys, state.dismissedContinuePlaying,
     ) {
         storeStartRailGroups(games, state.libraryGames, favoriteIds, state.queuedGameKeys, state.dismissedContinuePlaying)
     }
-    val adsAccess = catalogAdAccess.takeIf { showDiscoverySections && !resultsOnly }
+    val adsAccess = catalogAdAccess.takeIf { showDiscoverySections }
     val catalogScrolling by remember(gridState) {
         derivedStateOf { gridState.isScrollInProgress }
     }
@@ -1815,7 +1675,7 @@ private fun StoreGameGrid(
     val density = LocalDensity.current
     BoxWithConstraints(modifier.fillMaxSize()) {
         val gridSpec = gameGridSpec(maxWidth, compact, landscapeLayout, settings, handheldLayout = !tvProfile, dualScreenTop = LocalDualScreenTopLayout.current)
-        val ads = rememberCatalogNativeAds(adsAccess, games.size, gridState)
+        val ads = rememberCatalogNativeAds(adsAccess, if (loading) 0 else games.size, gridState)
         val cardRequestWidth = catalogGridCardImageRequestWidth(
             availableWidth = maxWidth,
             gridSpec = gridSpec,
@@ -1828,11 +1688,12 @@ private fun StoreGameGrid(
         val firstRowGameIds = remember(IdentityKey(games), gridSpec.columnCount) {
             games.take(gridSpec.columnCount).mapTo(mutableSetOf()) { it.id }
         }
-        CatalogImageLoadingAnimationProvider(tvProfile, catalogScrolling) {
+        CatalogImageLoadingAnimationProvider(tvProfile, catalogScrolling && !loading, showingSkeleton = loading) {
             CatalogFocusScope(enabled = tvProfile) {
                 LazyVerticalGrid(
                     modifier = Modifier.fillMaxSize(),
-                    state = gridState,
+                    state = if (loading) rememberLazyGridState() else gridState,
+                    userScrollEnabled = !loading,
                     columns = gridSpec.cells,
                     contentPadding = contentPadding,
                     horizontalArrangement = Arrangement.spacedBy(gridSpec.horizontalSpacing),
@@ -1849,9 +1710,20 @@ private fun StoreGameGrid(
                             key = "store-start-rails",
                             span = { GridItemSpan(maxLineSpan) },
                         ) {
+                            if (loading) {
+                                StoreStartRailsSkeleton(
+                                    settings = settings,
+                                    tvProfile = tvProfile,
+                                    rails = startRails,
+                                    hasHeroSource = !state.partner.active || state.xboxActive,
+                                )
+                                return@item
+                            }
                             StoreStartRails(
                                 startRails = startRails,
                                 newlyAddedGames = state.newlyAddedGames,
+                                heroSubtitle = if (state.xboxActive) R.string.xbox_recently_added_subtitle
+                                    else R.string.store_coming_next_subtitle,
                                 favoriteIds = favoriteIds,
                                 settings = settings,
                                 tvProfile = tvProfile,
@@ -1867,17 +1739,22 @@ private fun StoreGameGrid(
                             )
                         }
                     }
-                    if (games.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            Column {
-                                SectionHeader(
-                                    title = stringResource(
-                                        if (showDiscoverySections) R.string.store_recommendations else R.string.store_results,
-                                    ),
-                                    modifier = Modifier.padding(top = if (LocalDualScreenTopLayout.current) 0.dp else OpenNowSpacing.lg, bottom = OpenNowSpacing.sm),
-                                )
-                            }
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        val padding = Modifier.padding(top = if (LocalDualScreenTopLayout.current) 0.dp else OpenNowSpacing.lg, bottom = OpenNowSpacing.sm)
+                        if (loading && showDiscoverySections) {
+                            SkeletonSectionHeader(modifier = padding)
+                        } else {
+                            SectionHeader(
+                                title = stringResource(
+                                    if (showDiscoverySections) R.string.store_recommendations else R.string.store_results,
+                                ),
+                                modifier = padding,
+                            )
                         }
+                    }
+                    if (loading) {
+                        skeletonCards(gridSpec.columnCount, settings, tvProfile, artworkOnly, storeLayout = showDiscoverySections)
+                        return@LazyVerticalGrid
                     }
                     catalogGameItems(games, ads, "store-game") { game ->
                         GameCard(
@@ -1913,6 +1790,7 @@ private fun StoreGameGrid(
 private fun StoreStartRails(
     startRails: StoreStartRailGroups,
     newlyAddedGames: List<GameInfo>,
+    heroSubtitle: Int,
     favoriteIds: List<String>,
     settings: AppSettings,
     tvProfile: Boolean,
@@ -1951,6 +1829,7 @@ private fun StoreStartRails(
             val collapseAvailable = shouldOfferStoreHeroCollapse(tvProfile, landscape)
             StoreComingNextCarousel(
                 title = stringResource(R.string.catalog_sort_new_games),
+                subtitle = stringResource(heroSubtitle),
                 games = featured,
                 favoriteIds = favoriteIds,
                 settings = settings,
@@ -2166,6 +2045,7 @@ private fun CatalogSectionHeaderText(
 @Composable
 private fun StoreComingNextCarousel(
     title: String,
+    subtitle: String,
     games: List<GameInfo>,
     favoriteIds: List<String>,
     settings: AppSettings,
@@ -2247,7 +2127,7 @@ private fun StoreComingNextCarousel(
         )
         if (!dualScreenTop) SectionHeader(
             title = title,
-            subtitle = stringResource(R.string.store_coming_next_subtitle),
+            subtitle = subtitle,
             modifier = if (onCollapsedChange == null) {
                 Modifier
             } else {
@@ -2380,10 +2260,7 @@ private fun StoreComingNextCarousel(
                                 if (featured.requiresMembershipUpgrade()) openMembershipUpgrade(context)
                                 else onChooseStore(featured)
                             },
-                            onLongClickLabel = stringResource(
-                                if (featured.requiresMembershipUpgrade()) R.string.catalog_upgrade_to_play
-                                else R.string.store_selector_play_long_press,
-                            ),
+                            onLongClickLabel = stringResource(featured.quickLaunchLabel()),
                         ),
                     shape = shape,
                     color = Panel,
@@ -2820,10 +2697,7 @@ private fun StoreRailGameCard(
                             if (game.requiresMembershipUpgrade()) openMembershipUpgrade(context)
                             else onChooseStore(game)
                         },
-                        onLongClickLabel = stringResource(
-                            if (game.requiresMembershipUpgrade()) R.string.catalog_upgrade_to_play
-                            else R.string.store_selector_play_long_press,
-                        ),
+                        onLongClickLabel = stringResource(game.quickLaunchLabel()),
                     ),
                 shape = shape,
                 color = OpenNowPalette.ImagePlaceholder,
@@ -3423,10 +3297,7 @@ private fun GameCard(
                                 if (game.requiresMembershipUpgrade()) openMembershipUpgrade(context)
                                 else onChooseStore(game)
                             },
-                            onLongClickLabel = stringResource(
-                                if (game.requiresMembershipUpgrade()) R.string.catalog_upgrade_to_play
-                                else R.string.store_selector_play_long_press,
-                            ),
+                            onLongClickLabel = stringResource(game.quickLaunchLabel()),
                         ),
                 ) {
                     UrlImage(
@@ -3647,6 +3518,10 @@ internal fun AnimatedLaunchOverlay(
     enterFromTop: Boolean = false,
     content: @Composable () -> Unit,
 ) {
+    if (LocalReduceForegroundMotion.current) {
+        Box(modifier) { content() }
+        return
+    }
     val visibleState = remember {
         MutableTransitionState(false).apply {
             targetState = true
@@ -3717,6 +3592,7 @@ internal fun GameDetailsSheet(
             removeLabel = removeLabel,
             removeConfirmationText = removeConfirmationText,
             onRemove = onRemove,
+            onAddToLibrary = onAddToLibrary,
             modifier = modifier,
         )
     }
@@ -3937,7 +3813,6 @@ internal fun GameDetailsSheet(
                         defaultVariantId = defaultVariantId,
                         onLaunch = requestLaunch,
                         connectedTvName = connectedTvName,
-                        onAddToLibrary = onAddToLibrary,
                         onDismiss = onDismiss,
                         gameFocusRequester = gameFocusRequester,
                         playFocusRequester = playFocusRequester,
@@ -3952,7 +3827,6 @@ internal fun GameDetailsSheet(
                         defaultVariantId = defaultVariantId,
                         onLaunch = requestLaunch,
                         connectedTvName = connectedTvName,
-                        onAddToLibrary = onAddToLibrary,
                         onDismiss = onDismiss,
                         gameFocusRequester = gameFocusRequester,
                         playFocusRequester = playFocusRequester,
@@ -3996,7 +3870,6 @@ private fun GameDetailsLandscapeContent(
     defaultVariantId: String?,
     onLaunch: (GameDetailsLaunchAction) -> Unit,
     connectedTvName: String?,
-    onAddToLibrary: (() -> Unit)?,
     onDismiss: () -> Unit,
     gameFocusRequester: FocusRequester,
     playFocusRequester: FocusRequester,
@@ -4005,7 +3878,7 @@ private fun GameDetailsLandscapeContent(
 ) {
     val description = gameDescriptionForDetails(game)
     val context = LocalContext.current
-    val upgradeRequired = game.requiresMembershipUpgrade()
+    val canPlay = !game.needsXboxGame && !game.requiresMembershipUpgrade()
     val primaryAction = { onLaunch(GameDetailsLaunchAction.Play) }
     val sideScrollState = rememberScrollState()
     val detailsSpacing = if (shortHeight) 8.dp else 10.dp
@@ -4066,7 +3939,7 @@ private fun GameDetailsLandscapeContent(
                             .width(150.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        connectedTvName?.takeUnless { upgradeRequired }?.let {
+                        connectedTvName?.takeIf { canPlay }?.let {
                             OutlinedButton(
                                 onClick = {
                                     onLaunch(GameDetailsLaunchAction.PlayOnTv)
@@ -4076,15 +3949,12 @@ private fun GameDetailsLandscapeContent(
                                 Text(stringResource(R.string.action_play_on_tv_generic), maxLines = 1)
                             }
                         }
-                        onAddToLibrary?.let { add ->
-                        OutlinedButton(onClick = add) { Text(stringResource(R.string.boosteroid_add_game)) }
-                    }
-                    LongPressPlayButton(
+                        LongPressPlayButton(
+                            game = game,
                             onClick = primaryAction,
-                            onLongClick = if (upgradeRequired) null else ({
+                            onLongClick = if (!canPlay) null else ({
                                 onLaunch(GameDetailsLaunchAction.ChooseStore)
                             }),
-                            upgradeRequired = upgradeRequired,
                             modifier = Modifier
                                 .fillMaxWidth(),
                             focusRequester = playFocusRequester,
@@ -4155,15 +4025,15 @@ private fun GameDetailsLandscapeContent(
                     }
                     actionsMenu(Modifier)
                     LongPressPlayButton(
+                        game = game,
                         onClick = primaryAction,
-                        onLongClick = if (upgradeRequired) null else ({
+                        onLongClick = if (!canPlay) null else ({
                             onLaunch(GameDetailsLaunchAction.ChooseStore)
                         }),
-                        upgradeRequired = upgradeRequired,
                         modifier = Modifier.weight(1f),
                         focusRequester = playFocusRequester,
                     )
-                    connectedTvName?.takeUnless { upgradeRequired }?.let {
+                    connectedTvName?.takeIf { canPlay }?.let {
                         OutlinedButton(
                             onClick = {
                                 onLaunch(GameDetailsLaunchAction.PlayOnTv)
@@ -4212,13 +4082,12 @@ private fun GameDetailsScrollableContent(
     defaultVariantId: String?,
     onLaunch: (GameDetailsLaunchAction) -> Unit,
     connectedTvName: String?,
-    onAddToLibrary: (() -> Unit)?,
     onDismiss: () -> Unit,
     gameFocusRequester: FocusRequester,
     playFocusRequester: FocusRequester,
 ) {
     val context = LocalContext.current
-    val upgradeRequired = game.requiresMembershipUpgrade()
+    val canPlay = !game.needsXboxGame && !game.requiresMembershipUpgrade()
     val primaryAction = { onLaunch(GameDetailsLaunchAction.Play) }
     var gameFocused by remember(game.id) { mutableStateOf(false) }
     val gameImageInteraction = remember(game.id) { MutableInteractionSource() }
@@ -4338,19 +4207,16 @@ private fun GameDetailsScrollableContent(
                     )
                 }
                 actionsMenu(Modifier)
-                onAddToLibrary?.let { add ->
-                    OutlinedButton(onClick = add) { Text(stringResource(R.string.boosteroid_add_game)) }
-                }
                 LongPressPlayButton(
+                    game = game,
                     onClick = primaryAction,
-                    onLongClick = if (upgradeRequired) null else ({
+                    onLongClick = if (!canPlay) null else ({
                         onLaunch(GameDetailsLaunchAction.ChooseStore)
                     }),
-                    upgradeRequired = upgradeRequired,
                     modifier = Modifier.weight(1f),
                     focusRequester = playFocusRequester,
                 )
-                connectedTvName?.takeUnless { upgradeRequired }?.let { tvName ->
+                connectedTvName?.takeIf { canPlay }?.let { tvName ->
                     IconButton(
                         onClick = {
                             onLaunch(GameDetailsLaunchAction.PlayOnTv)
@@ -4425,12 +4291,14 @@ internal fun LaunchOptionsList(
 @OptIn(ExperimentalFoundationApi::class, androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun LongPressPlayButton(
+    game: GameInfo,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
-    upgradeRequired: Boolean = false,
     modifier: Modifier = Modifier,
     focusRequester: FocusRequester? = null,
 ) {
+    val label = game.detailsPlayLabel()
+    val getGame = game.needsXboxGame
     val controllerFocusEnabled = LocalControllerFocusEnabled.current
     var focused by remember { mutableStateOf(false) }
     val interaction = remember { MutableInteractionSource() }
@@ -4504,30 +4372,30 @@ private fun LongPressPlayButton(
             shadowElevation = if (controllerFocused) 12.dp else 0.dp,
         ) {
             Row(
-                Modifier.fillMaxSize().padding(horizontal = 18.dp),
+                Modifier.fillMaxSize().padding(horizontal = if (getGame) 8.dp else 18.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (upgradeRequired) {
+                if (label == R.string.catalog_upgrade_to_play) {
                     Icon(
                         imageVector = Icons.Outlined.Lock,
                         contentDescription = null,
                         tint = Color.Black,
                         modifier = Modifier.size(20.dp),
                     )
-                } else {
+                } else if (!getGame) {
                     ZortosPlayMark(
                         modifier = Modifier.size(20.dp),
                         ringColor = Color.Black,
                     )
                 }
-                Spacer(Modifier.width(8.dp))
+                if (!getGame) Spacer(Modifier.width(8.dp))
                 Text(
-                    stringResource(if (upgradeRequired) R.string.catalog_upgrade_to_play else R.string.action_play),
+                    stringResource(label),
                     color = Color.Black,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = if (getGame) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                     fontWeight = if (controllerFocused) FontWeight.ExtraBold else FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = if (getGame) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

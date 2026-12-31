@@ -91,6 +91,7 @@ import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
 import java.util.Locale
+import com.opencloudgaming.opennow.ui.theme.LocalReduceForegroundMotion
 import com.opencloudgaming.opennow.ui.theme.OpenNowPalette
 import kotlin.math.sqrt
 
@@ -373,6 +374,7 @@ internal fun StreamScreen(
                 streamState = it.reason
                 viewModel.recoverStreamSession(it)
             },
+            onStreamLoss = viewModel::probeStreamLoss,
             onFirstVideoFrameRendered = {
                 viewModel.markStreamVideoRecovered()
                 markInitialVideoFrameRendered()
@@ -1370,6 +1372,10 @@ internal fun StreamScreen(
 
 @Composable
 internal fun AnimatedStreamMenu(controlsOpen: Boolean, modifier: Modifier, content: @Composable () -> Unit) {
+    if (LocalReduceForegroundMotion.current) {
+        if (controlsOpen) Box(modifier) { content() }
+        return
+    }
     AnimatedVisibility(
         visible = controlsOpen,
         enter = fadeIn() + slideInVertically(initialOffsetY = { it / 4 }) + scaleIn(initialScale = 0.96f),

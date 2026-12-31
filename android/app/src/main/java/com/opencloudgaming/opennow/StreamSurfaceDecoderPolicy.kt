@@ -26,9 +26,10 @@ internal fun shouldPreferDirectSdrSurface(
     settings: StreamSettings,
     playStoreRelease: Boolean = BuildConfig.PLAY_STORE_RELEASE,
     needsTextureOutput: Boolean = needsVivoY56TextureOutput(settings),
+    androidTvProfile: Boolean = false,
 ): Boolean {
     val output = if (settings.videoOutput == StreamVideoOutput.Default) {
-        defaultStreamVideoOutput(playStoreRelease)
+        defaultStreamVideoOutput(playStoreRelease, androidTvProfile)
     } else settings.videoOutput
     return output == StreamVideoOutput.MediaCodecSurface && !needsTextureOutput && !settings.hdrEnabled &&
         !settings.usesTenBitStreamProfile() && !streamSharpnessShaderActive(
@@ -66,7 +67,7 @@ internal fun sdrSurfaceDecoderConfiguration(
     val useStandard = if (name == preferredName) {
         standardLowLatency
     } else {
-        shouldEnableMediaTekStandardLowLatency(name, fps, supportsStandardLowLatencyDecoder(name, mime))
+        shouldEnableStandardLowLatency(name, fps, supportsStandardLowLatencyDecoder(name, mime))
     }
     val format = MediaFormat.createVideoFormat(mime, width, height).apply {
         // Stream FPS is not capped to the display rate. 120/240/360 retain their exact hint.

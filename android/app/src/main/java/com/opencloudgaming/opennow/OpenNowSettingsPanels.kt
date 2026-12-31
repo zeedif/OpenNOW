@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,11 +65,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 import android.os.PowerManager
-import android.os.BatteryManager
-import android.os.Build
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.runtime.LaunchedEffect
@@ -90,7 +86,7 @@ internal fun AppDataSettingsPanel(viewModel: OpenNowViewModel) {
     var clearCacheConfirmOpen by remember { mutableStateOf(false) }
     var resetSettingsConfirmOpen by remember { mutableStateOf(false) }
     if (clearCacheConfirmOpen) {
-        AlertDialog(
+        OpenNowAlertDialog(
             onDismissRequest = { clearCacheConfirmOpen = false },
             title = { Text(stringResource(R.string.settings_clear_cache_title)) },
             text = { Text(stringResource(R.string.settings_clear_cache_body)) },
@@ -112,7 +108,7 @@ internal fun AppDataSettingsPanel(viewModel: OpenNowViewModel) {
         )
     }
     if (resetSettingsConfirmOpen) {
-        AlertDialog(
+        OpenNowAlertDialog(
             onDismissRequest = { resetSettingsConfirmOpen = false },
             title = { Text(stringResource(R.string.settings_reset_title)) },
             text = { Text(stringResource(R.string.settings_reset_body)) },
@@ -741,6 +737,24 @@ internal fun AccountSettingsPanel(
 }
 
 @Composable
+private fun AccountSettingsCard(
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
+    selected: Boolean = false,
+    content: @Composable () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().glassEdge(shape),
+        shape = shape,
+        color = when {
+            selected -> accentSurface()
+            glassEnabled -> MaterialTheme.colorScheme.surfaceVariant
+            else -> SettingsPanelAlt
+        },
+        content = content,
+    )
+}
+
+@Composable
 private fun AccountServicesSettingsPanel(state: OpenNowUiState, viewModel: OpenNowViewModel) {
     val currentAccount = state.activeCloudAccount
     val accountActionsEnabled = state.accountActionsEnabled
@@ -771,11 +785,7 @@ private fun AccountServicesSettingsPanel(state: OpenNowUiState, viewModel: OpenN
             } else {
                 account.membershipTier
             }
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = groupedRowShape(index, accounts.lastIndex),
-                color = if (selected) accentSurface() else SettingsPanelAlt,
-            ) {
+            AccountSettingsCard(groupedRowShape(index, accounts.lastIndex), selected) {
                 Row(
                     Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -916,7 +926,7 @@ private fun AddAccountProviderDialog(
     var providerChoice by remember(providers, selectedProvider) {
         mutableStateOf(providers.preferredProvider(selectedProvider))
     }
-    AlertDialog(
+    OpenNowAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.account_choose_provider)) },
         text = {
@@ -1008,11 +1018,7 @@ private fun AccountPlayTimeStatsPanel(subscriptionInfo: SubscriptionInfo?, authS
         null
     }
     val freePlan = sessionLimit.mode == SessionTimerMode.Countdown
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = SettingsPanelAlt,
-    ) {
+    AccountSettingsCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(stringResource(R.string.account_play_time_stats), style = MaterialTheme.typography.titleMedium, color = SettingsText, fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1170,11 +1176,7 @@ private fun accountUpdateSubtitle(update: AndroidUpdateState): String =
 
 @Composable
 private fun StorageAddonPanel(storageAddon: StorageAddon?, openExternal: (String) -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = SettingsPanelAlt,
-    ) {
+    AccountSettingsCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.account_cloud_storage), style = MaterialTheme.typography.titleMedium, color = SettingsText, fontWeight = FontWeight.SemiBold)
             if (storageAddon == null) {
@@ -1269,7 +1271,7 @@ private fun AccountConnectorsPanel(
     var disconnecting by remember(demoMode) { mutableStateOf<AccountConnector?>(null) }
     val controllerNavigationEnabled = LocalSettingsControllerNavigationEnabled.current
     disconnecting?.let { connector ->
-        AlertDialog(
+        OpenNowAlertDialog(
             onDismissRequest = { disconnecting = null },
             title = { Text("Disconnect ${connector.label}?") },
             text = { Text("This removes the linked ${connector.label} account from GeForce NOW. You can connect it again later.") },
@@ -1290,11 +1292,7 @@ private fun AccountConnectorsPanel(
             },
         )
     }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
-        color = SettingsPanelAlt,
-    ) {
+    AccountSettingsCard {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(stringResource(R.string.settings_store_connections), style = MaterialTheme.typography.titleMedium, color = SettingsText, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -1945,26 +1943,6 @@ internal fun DebugLogsPanel(state: OpenNowUiState, viewModel: OpenNowViewModel) 
 internal fun rememberDeviceHasBattery(): Boolean {
     val appContext = LocalContext.current.applicationContext
     return remember(appContext) { deviceHasBattery(appContext) }
-}
-
-internal fun shouldShowBatteryOptimization(explicitBatteryPresent: Boolean?): Boolean =
-    explicitBatteryPresent != false
-
-internal fun deviceHasBattery(context: Context): Boolean {
-    val batteryStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        context.registerReceiver(
-            null,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-            Context.RECEIVER_NOT_EXPORTED,
-        )
-    } else {
-        @Suppress("DEPRECATION")
-        context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-    }
-    val explicitBatteryPresent = batteryStatus
-        ?.takeIf { it.hasExtra(BatteryManager.EXTRA_PRESENT) }
-        ?.getBooleanExtra(BatteryManager.EXTRA_PRESENT, true)
-    return shouldShowBatteryOptimization(explicitBatteryPresent)
 }
 
 internal fun isIgnoringBatteryOptimizations(context: Context): Boolean {
