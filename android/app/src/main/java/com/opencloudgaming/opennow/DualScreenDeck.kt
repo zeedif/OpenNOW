@@ -51,6 +51,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -333,7 +335,10 @@ private fun SortFilterPanel(snapshot: DualScreenSnapshot, modifier: Modifier, on
     val selectedFilters = if (libraryPage) snapshot.libraryFilterIds else snapshot.catalogFilterIds
     val touchLabel = stringResource(R.string.catalog_filter_touch_controls)
     val filterOptions = if (libraryPage) {
-        remember(snapshot.libraryGames, touchLabel) { libraryStoreFilterOptions(snapshot.libraryGames, touchLabel) }
+        val hiddenLabel = if (snapshot.settings.hiddenGameIds.isEmpty()) null else stringResource(R.string.library_filter_hidden)
+        remember(snapshot.libraryGames, touchLabel, hiddenLabel) {
+            libraryStoreFilterOptions(snapshot.libraryGames, touchLabel, hiddenFilterLabel = hiddenLabel)
+        }
     } else {
         rememberCatalogFilterOptions(snapshot.catalogFilterGroups)
     }
@@ -645,6 +650,8 @@ internal fun DualScreenGameDetailsPanel(
     onPlay: () -> Unit,
     onChooseStore: () -> Unit,
     onFavorite: () -> Unit,
+    hidden: Boolean,
+    onToggleHidden: (() -> Unit)?,
     onPlayOnTv: () -> Unit,
     onRemove: (() -> Unit)?,
     onClose: () -> Unit,
@@ -682,6 +689,24 @@ internal fun DualScreenGameDetailsPanel(
                     contentAlignment = Alignment.Center,
                 ) {
                     DeckText(stringResource(R.string.library_remove_local_app_confirm), 14.sp, FontWeight.Black, DeckCoral, maxLines = 1)
+                }
+            }
+            if (onToggleHidden != null) {
+                Box(
+                    Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .border(1.dp, DeckSeam, CircleShape)
+                        .clickable(onClick = onToggleHidden),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (hidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        contentDescription = stringResource(if (hidden) R.string.game_show_in_library else R.string.game_hide_from_library),
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp),
+                    )
                 }
             }
             Box(

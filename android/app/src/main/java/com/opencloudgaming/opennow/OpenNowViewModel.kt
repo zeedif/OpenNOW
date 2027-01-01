@@ -798,9 +798,10 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             combine(
                 accountLibrary,
-                state.map { it.settings.frontendGameFilesUri to it.settings.defaultGameVariantIds }.distinctUntilChanged(),
-            ) { library, (folder, defaultVariantIds) ->
-                Triple(library, folder, defaultVariantIds)
+                state.map { Triple(it.settings.frontendGameFilesUri, it.settings.defaultGameVariantIds, it.settings.hiddenGameIds) }
+                    .distinctUntilChanged(),
+            ) { library, (folder, defaultVariantIds, hiddenIds) ->
+                Triple(library.filterNot { it.id in hiddenIds }, folder, defaultVariantIds)
             }.collectLatest { (library, folder, defaultVariantIds) ->
                 if (library.isEmpty() || folder == null) return@collectLatest
                 delay(1_000)

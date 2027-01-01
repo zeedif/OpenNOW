@@ -1741,6 +1741,8 @@ internal fun MainShell(
                                     viewModel.chooseStore(game)
                                 },
                                 onFavorite = { viewModel.updateFavorites(game.id) },
+                                hidden = game.id in state.settings.hiddenGameIds,
+                                onToggleHidden = onToggleHidden,
                                 onPlayOnTv = {
                                     viewModel.clearSelectedGame()
                                     viewModel.playOnLocalTv(game)
