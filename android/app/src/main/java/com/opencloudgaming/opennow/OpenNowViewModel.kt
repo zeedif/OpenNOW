@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -798,20 +799,22 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             combine(
                 accountLibrary,
-                state.map { Triple(it.settings.frontendGameFilesUri, it.settings.defaultGameVariantIds, it.settings.hiddenGameIds) }
-                    .distinctUntilChanged(),
-            ) { library, (folder, defaultVariantIds, hiddenIds) ->
-                Triple(library.filterNot { it.id in hiddenIds }, folder, defaultVariantIds)
-            }.collectLatest { (library, folder, defaultVariantIds) ->
+                state.map { it.settings }.distinctUntilChangedBy {
+                    val favorites = if (it.frontendGameFilesOnlyFavorites) it.favoriteGameIds else null
+                    listOf(it.frontendGameFilesUri, it.defaultGameVariantIds, favorites, it.hiddenGameIds)
+                },
+                ::Pair,
+            ).collectLatest { (library, settings) ->
+                val folder = settings.frontendGameFilesUri
                 if (library.isEmpty() || folder == null) return@collectLatest
                 delay(1_000)
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        FrontendGameFiles.sync(
-                            getApplication(),
-                            Uri.parse(folder),
-                            FrontendGameFiles.filesFor(library, defaultVariantIds),
-                        )
+                        val games = library.filter {
+                            it.id !in settings.hiddenGameIds &&
+                                (!settings.frontendGameFilesOnlyFavorites || it.id in settings.favoriteGameIds)
+                        }
+                        FrontendGameFiles.sync(getApplication(), Uri.parse(folder), games, settings.defaultGameVariantIds)
                     }.onFailure { recordDebugEvent("library", "Frontend game files failed error=${it.debugMessage()}") }
                 }
             }

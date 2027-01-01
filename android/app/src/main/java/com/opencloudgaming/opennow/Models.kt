@@ -664,6 +664,7 @@ data class AppSettings(
     val recordingDirectoryUri: String? = null,
     /** Folder kept with one file per library game for emulation frontends. */
     val frontendGameFilesUri: String? = null,
+    val frontendGameFilesOnlyFavorites: Boolean = false,
     val streamPreset: StreamPreset = StreamPreset.Recommended,
     val posterSizeScale: Float = 1f,
     val compactGameCards: Boolean = false,
@@ -1728,6 +1729,8 @@ val AccountConnector.isLinked: Boolean
 data class GameVariant(
     val id: String,
     val store: String,
+    /** The ID of the game in [store]; only the account library has it. */
+    val storeId: String? = null,
     val storeUrl: String? = null,
     val supportedControls: List<String> = emptyList(),
     val librarySelected: Boolean? = null,
@@ -1975,6 +1978,7 @@ internal fun mergeGameInfo(left: GameInfo, right: GameInfo): GameInfo {
 private fun mergeGameVariant(left: GameVariant, right: GameVariant): GameVariant =
     left.copy(
         store = left.store.takeUnless { it.isBlank() || it.equals("Unknown", ignoreCase = true) } ?: right.store,
+        storeId = left.storeId ?: right.storeId,
         storeUrl = left.storeUrl?.takeIf { it.isNotBlank() } ?: right.storeUrl,
         supportedControls = (left.supportedControls + right.supportedControls).distinct(),
         librarySelected = when {
