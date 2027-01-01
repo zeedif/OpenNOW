@@ -660,6 +660,8 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
             current
         }
     }
+    /** Last library read whole from the account. The saved copy shown at startup can be a part of it. */
+    private val accountLibrary = MutableStateFlow<List<GameInfo>>(emptyList())
     private val _state = MutableStateFlow(
         OpenNowUiState(
             page = defaultLaunchAppPage(initialSettings),
@@ -794,19 +796,20 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
             startAndroidUpdateAutoChecks()
         }
         viewModelScope.launch {
-            state.distinctUntilChanged { old, new ->
-                old.libraryGames === new.libraryGames && old.settings === new.settings
-            }.collectLatest { current ->
-                val folder = current.settings.frontendGameFilesUri ?: return@collectLatest
-                // An empty library also means signed out or not loaded yet.
-                if (current.libraryGames.isEmpty()) return@collectLatest
+            combine(
+                accountLibrary,
+                state.map { it.settings.frontendGameFilesUri to it.settings.defaultGameVariantIds }.distinctUntilChanged(),
+            ) { library, (folder, defaultVariantIds) ->
+                Triple(library, folder, defaultVariantIds)
+            }.collectLatest { (library, folder, defaultVariantIds) ->
+                if (library.isEmpty() || folder == null) return@collectLatest
                 delay(1_000)
                 withContext(Dispatchers.IO) {
                     runCatching {
                         FrontendGameFiles.sync(
                             getApplication(),
                             Uri.parse(folder),
-                            FrontendGameFiles.filesFor(current.libraryGames, current.settings.defaultGameVariantIds),
+                            FrontendGameFiles.filesFor(library, defaultVariantIds),
                         )
                     }.onFailure { recordDebugEvent("library", "Frontend game files failed error=${it.debugMessage()}") }
                 }
@@ -3035,6 +3038,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
                                 }
                             }
                             _state.update { if (isCurrentScope()) it.copy(libraryGames = library) else it }
+                            if (isCurrentScope()) accountLibrary.value = library
                         }
                     } catch (error: CancellationException) {
                         throw error
@@ -5426,6 +5430,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
                                         current
                                     }
                                 }
+                                if (libraryScopeIsCurrent()) accountLibrary.value = library
                             }
                     }
                     val providerCatalog = catalogDeferred.await()
