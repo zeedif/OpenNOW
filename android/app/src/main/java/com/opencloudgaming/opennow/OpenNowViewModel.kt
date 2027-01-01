@@ -662,7 +662,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
         }
     }
     /** Last library read whole from the account. The saved copy shown at startup can be a part of it. */
-    private val accountLibrary = MutableStateFlow<List<GameInfo>>(emptyList())
+    private val accountLibrary = MutableStateFlow<Pair<AuthSession, List<GameInfo>>?>(null)
     private val _state = MutableStateFlow(
         OpenNowUiState(
             page = defaultLaunchAppPage(initialSettings),
@@ -798,7 +798,9 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
         }
         viewModelScope.launch {
             combine(
-                accountLibrary,
+                combine(accountLibrary, state.map { it.authSession }) { loaded, session ->
+                    loaded?.takeIf { (account) -> session.isSameAuthAccount(account) }?.second
+                }.distinctUntilChanged { old, new -> old === new },
                 state.map { it.settings }.distinctUntilChangedBy {
                     val favorites = if (it.frontendGameFilesOnlyFavorites) it.favoriteGameIds else null
                     listOf(it.frontendGameFilesUri, it.defaultGameVariantIds, favorites, it.hiddenGameIds)
@@ -806,7 +808,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
                 ::Pair,
             ).collectLatest { (library, settings) ->
                 val folder = settings.frontendGameFilesUri
-                if (library.isEmpty() || folder == null) return@collectLatest
+                if (library == null || folder == null) return@collectLatest
                 delay(1_000)
                 withContext(Dispatchers.IO) {
                     runCatching {
@@ -3048,7 +3050,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
                                 }
                             }
                             _state.update { if (isCurrentScope()) it.copy(libraryGames = library) else it }
-                            if (isCurrentScope()) accountLibrary.value = library
+                            if (isCurrentScope()) accountLibrary.value = session to library
                         }
                     } catch (error: CancellationException) {
                         throw error
@@ -5454,7 +5456,7 @@ class OpenNowViewModel(application: Application) : AndroidViewModel(application)
                                         current
                                     }
                                 }
-                                if (libraryScopeIsCurrent()) accountLibrary.value = library
+                                if (libraryScopeIsCurrent()) accountLibrary.value = session to library
                             }
                     }
                     val providerCatalog = catalogDeferred.await()
